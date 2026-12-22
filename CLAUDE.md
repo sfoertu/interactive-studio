@@ -40,6 +40,10 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
   breaks in a browser release, a security issue is reported, or a container feature is needed (fragmented MP4, HEVC, chapters).
   `@webav/av-cliper` is not used (removed in Faz 0; its `@webav/mp4box.js` dependency is BSD-3-Clause) and `mediabunny` is MPL-2.0.
 - Animations: `framer-motion`
+- **Limited licence exception (owner decision, Faz 0):** `d3-ease` (BSD-3-Clause) is allowed **only** as the transitive
+  dependency of `@xyflow/react` (`@xyflow/system` → `d3-zoom` → `d3-transition` → `d3-ease`) that Story Flow needs; its
+  copyright notice and licence text are reproduced in `THIRD_PARTY_NOTICES.md`, which the build ships in `dist/`. Any other
+  non-MIT/ISC package — direct or transitive — needs a new owner decision.
 
 ## 4. Design system (Apple / Linear / Stripe aesthetic)
 
