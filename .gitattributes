@@ -1,0 +1,5 @@
+# Keep LF in the repository and working copy (the project files are LF; avoids CRLF churn on Windows).
+* text=auto eol=lf
+*.webp binary
+*.png binary
+*.docx binary
