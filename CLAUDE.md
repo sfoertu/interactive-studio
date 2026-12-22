@@ -34,8 +34,11 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
 - UI & build: React 19, Vite, TypeScript, Tailwind CSS v4, Lucide React
 - State & persistence: Zustand (`localStorage` for metadata/settings only)
 - Branching graph: `@xyflow/react`
-- Video export (Phase 3): browser WebCodecs (H.264 + AAC/Opus) + `mp4-muxer` (MIT). `@webav/av-cliper` was not used:
-  its `@webav/mp4box.js` dependency is BSD-3-Clause (and `mediabunny` is MPL-2.0).
+- Video export (Phase 3): browser WebCodecs (H.264 + AAC/Opus) + `mp4-muxer` (MIT), **pinned to exactly 5.2.2**.
+  Maintenance risk (recorded Faz 0): the package is deprecated on npm ("superseded by Mediabunny", last release July 2025).
+  Keep it and keep the render engine; it is used only in `lib/export/exporter.ts`. Re-evaluate only if the export smoke test
+  breaks in a browser release, a security issue is reported, or a container feature is needed (fragmented MP4, HEVC, chapters).
+  `@webav/av-cliper` is not used (removed in Faz 0; its `@webav/mp4box.js` dependency is BSD-3-Clause) and `mediabunny` is MPL-2.0.
 - Animations: `framer-motion`
 
 ## 4. Design system (Apple / Linear / Stripe aesthetic)
