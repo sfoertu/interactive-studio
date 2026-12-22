@@ -218,6 +218,22 @@ Kurallar:
 | **Onay 4: deploy** | V-1 yanıtı → V-2 → V-3 | Kısa | Owner hesap bilgisine bağlı |
 | Karar | L-2/L-3 (BSD istisnası), M-2 için gerçek medya | — | — |
 
+## 3a. Durum — Paket 1 tamamlandı (22 Aralık 2026)
+
+Owner kararları: yerel git (uzak depo daha sonra, özel); `d3-ease` için sınırlı BSD-3 istisnası; `av-cliper` kaldırılsın; `mp4-muxer` 5.2.2'de sabitlensin; Vercel geliştirme bitene kadar beklesin; M-2'de reklam, sinematik ve kişisel video örnekleri kullanılsın.
+
+| Görev | Sonuç | Commit |
+|---|---|---|
+| Yedek doğrulaması | SHA-256 eşleşti; çıkarılan arşiv proje ile aynı (fark yalnızca sonradan yazılan iki rapor) | — |
+| G-2 / G-3 | `.gitignore`, yerel git, baseline commit + `faz0-baseline` etiketi; ayrıca `.gitattributes` (LF) | `c36a129`, `8472c97` |
+| L-1 | `@webav/av-cliper` kaldırıldı (`mp4box.js`, `opfs-tools`, `internal-utils`, `wave-resampler` ile birlikte) | `faz0/paket-1` |
+| L-5 | `mp4-muxer` tam `5.2.2`; risk kaydı CLAUDE.md §3'te | `faz0/paket-1` |
+| L-2 / L-3 | `d3-ease` BSD-3 istisnası CLAUDE.md §3'te; lisans metni `THIRD_PARTY_NOTICES.md`'de ve `dist/`'te | `faz0/paket-1` |
+| Doğrulama | Her adımdan sonra typecheck ✓, build ✓, tarayıcı smoke testi **7/7**: boş durum, import, Story Flow düğüm + bağlantı, Choice Design Studio (7 kategori), dallanan Preview'da seçim, 1080p export (301 kare, H.264 + AAC), temiz konsol | — |
+| Üretim lisans ağacı | 21 MIT, 9 ISC, 1 BSD-3 (istisna) | — |
+
+Push, uzak depo oluşturma ve deploy yapılmadı. `faz0/paket-1` dalı `main`'e owner onayıyla birleştirilecek.
+
 ## 4. Owner'dan beklenenler
 
 1. **Onay 1** paketine izin (`.gitignore`, `git init` + baseline commit, `av-cliper` kaldırma, `mp4-muxer` sabitleme).
