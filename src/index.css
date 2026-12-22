@@ -1,0 +1,145 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --color-canvas: #09090b;
+  --color-panel: #111114;
+  --color-raised: #18181b;
+  --color-elevated: #1f1f23;
+  --color-line: rgba(255, 255, 255, 0.08);
+  --color-line-strong: rgba(255, 255, 255, 0.14);
+  --color-fg: #fafafa;
+  --color-fg-muted: #a1a1aa;
+  --color-fg-subtle: #71717a;
+  --color-accent: #3b82f6;
+  --color-accent-hover: #2563eb;
+  --color-wave: #38bdf8;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-canvas);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow: hidden;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  select option {
+    background: var(--color-raised);
+    color: var(--color-fg);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Range slider (volume, zoom) — filled portion is driven by --pct */
+.range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--color-accent) var(--pct, 0%),
+    rgba(255, 255, 255, 0.12) var(--pct, 0%)
+  );
+  outline-offset: 6px;
+}
+.range:disabled {
+  opacity: 0.4;
+}
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #fafafa;
+  border: 0;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.35), 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #fafafa;
+  border: 0;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.35), 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+/* Thin scrollbars that match the dark panels */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+/* ---------- Story Flow (React Flow) theme ---------- */
+.react-flow.story-flow.story-flow {
+  --xy-background-color-default: var(--color-canvas);
+  --xy-background-pattern-dots-color-default: rgba(255, 255, 255, 0.09);
+  --xy-edge-stroke-default: #3b82f6;
+  --xy-edge-stroke-width-default: 2;
+  --xy-edge-stroke-selected-default: #93c5fd;
+  --xy-connectionline-stroke-default: #3b82f6;
+  --xy-connectionline-stroke-width-default: 2;
+  --xy-controls-button-background-color-default: var(--color-raised);
+  --xy-controls-button-background-color-hover-default: var(--color-elevated);
+  --xy-controls-button-color-default: var(--color-fg);
+  --xy-controls-button-color-hover-default: var(--color-fg);
+  --xy-controls-button-border-color-default: var(--color-line);
+  --xy-controls-box-shadow-default: none;
+  --xy-minimap-background-color-default: var(--color-panel);
+  --xy-minimap-mask-background-color-default: rgba(9, 9, 11, 0.6);
+  --xy-minimap-node-background-color-default: #27272a;
+  --xy-minimap-node-stroke-color-default: transparent;
+  --xy-node-boxshadow-selected-default: none;
+  --xy-selection-background-color-default: rgba(59, 130, 246, 0.08);
+  --xy-selection-border-default: 1px dashed rgba(59, 130, 246, 0.6);
+}
+.story-flow .react-flow__controls {
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.story-flow .react-flow__minimap {
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.story-flow .react-flow__node-clip {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 12px;
+}
+.story-flow .react-flow__handle {
+  width: 12px;
+  height: 12px;
+  background: var(--color-canvas);
+  border: 2px solid var(--color-accent);
+}
+.story-flow .react-flow__handle.connectingto,
+.story-flow .react-flow__handle:hover {
+  background: var(--color-accent);
+}
+.story-flow .react-flow__attribution {
+  display: none;
+}

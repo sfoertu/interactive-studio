@@ -1,0 +1,288 @@
+import { useMemo } from 'react';
+import {
+  itemLength,
+  NEUTRAL_EFFECTS,
+  useProject,
+  type Clip,
+  type ClipEffect,
+  type Effects,
+  type SequenceItem,
+  type TransitionKind,
+  type WipeDirection,
+} from '../store/project';
+import { clamp } from './time';
+
+export interface TimelineItem {
+  id: string;
+  index: number;
+  clip: Clip;
+  /** This placement's own source-time trim. */
+  inPoint: number;
+  outPoint: number;
+  /** Transition length shared with the previous item (0 = straight cut). */
+  overlapIn: number;
+  /** Kind of the incoming transition (meaningful when overlapIn > 0). */
+  transitionKind: TransitionKind;
+  /** Settings of the incoming transition (wipe direction / softness, zoom quickness). */
+  transitionSettings: TransitionSettings;
+  speed: number;
+  volume: number;
+  muted: boolean;
+  fadeIn: number;
+  fadeOut: number;
+  effects: Effects;
+  /** Animated effects of this copy (times relative to `start`). */
+  fx: ClipEffect[];
+  /** Position on the sequence time scale (seconds). */
+  start: number;
+  end: number;
+  length: number;
+}
+
+export interface TimelineLayout {
+  items: TimelineItem[];
+  total: number;
+}
+
+/**
+ * Lays items out back to back: each lasts its own Out − In, so trims ripple automatically.
+ * An item with a crossfade starts `overlapIn` seconds before the previous item ends.
+ */
+export function buildLayout(sequence: SequenceItem[], clips: Clip[]): TimelineLayout {
+  const byId = new Map(clips.map((c) => [c.id, c]));
+  const items: TimelineItem[] = [];
+  let t = 0;
+  for (const entry of sequence) {
+    const clip = byId.get(entry.clipId);
+    if (!clip) continue;
+    const length = itemLength(entry);
+    const prev = items[items.length - 1];
+    const tr = entry.transition;
+    const overlapIn = prev && tr && tr.fromItemId === prev.id ? Math.min(tr.duration, length, prev.length) : 0;
+    const start = t - overlapIn;
+    items.push({
+      id: entry.id,
+      index: items.length,
+      clip,
+      inPoint: entry.inPoint,
+      outPoint: entry.outPoint,
+      overlapIn,
+      transitionKind: tr?.kind ?? 'crossfade',
+      transitionSettings: {
+        direction: tr?.direction ?? DEFAULT_TRANSITION_SETTINGS.direction,
+        softness: tr?.softness ?? DEFAULT_TRANSITION_SETTINGS.softness,
+        quickness: tr?.quickness ?? DEFAULT_TRANSITION_SETTINGS.quickness,
+      },
+      speed: entry.speed || 1,
+      volume: entry.volume ?? 1,
+      muted: Boolean(entry.muted),
+      fadeIn: entry.fadeIn ?? 0,
+      fadeOut: entry.fadeOut ?? 0,
+      effects: entry.effects ?? NEUTRAL_EFFECTS,
+      fx: entry.fx ?? [],
+      start,
+      end: start + length,
+      length,
+    });
+    t = start + length;
+  }
+  return { items, total: t };
+}
+
+export interface SequenceFrame {
+  /** Item that owns the playhead (the outgoing one during a crossfade). */
+  cur: TimelineItem | null;
+  /** Following item: preloaded, and fading in while the playhead is inside its crossfade. */
+  next: TimelineItem | null;
+  /** 0–1 progress of the transition into `next` (0 outside it). */
+  fade: number;
+  kind: TransitionKind;
+  settings: TransitionSettings;
+  /** Which item each of the two <video> slots shows (items alternate slots by index). */
+  slots: [TimelineItem | null, TimelineItem | null];
+}
+
+export function computeFrame(layout: TimelineLayout, t: number): SequenceFrame {
+  const cur = itemAt(layout, t);
+  if (!cur) return { cur: null, next: null, fade: 0, kind: 'crossfade', settings: DEFAULT_TRANSITION_SETTINGS, slots: [null, null] };
+  const next = layout.items[cur.index + 1] ?? null;
+  const fade =
+    next && next.overlapIn > 0 && t >= next.start ? clamp((t - next.start) / next.overlapIn, 0, 1) : 0;
+  const slots: [TimelineItem | null, TimelineItem | null] = [null, null];
+  slots[cur.index % 2] = cur;
+  if (next) slots[next.index % 2] = next;
+  return {
+    cur,
+    next,
+    fade,
+    kind: next?.transitionKind ?? 'crossfade',
+    settings: next?.transitionSettings ?? DEFAULT_TRANSITION_SETTINGS,
+    slots,
+  };
+}
+
+export function useTimelineLayout() {
+  const sequence = useProject((s) => s.sequence);
+  const clips = useProject((s) => s.clips);
+  return useMemo(() => buildLayout(sequence, clips), [sequence, clips]);
+}
+
+export const getLayout = () => {
+  const s = useProject.getState();
+  return buildLayout(s.sequence, s.clips);
+};
+
+/** Item under sequence time `t` (the last item when `t` is at or past the end). */
+export function itemAt(layout: TimelineLayout, t: number): TimelineItem | null {
+  const { items } = layout;
+  if (items.length === 0) return null;
+  for (const item of items) if (t < item.end) return item;
+  return items[items.length - 1];
+}
+
+/** Source-clip time for sequence time `t` inside `item`. */
+export const localTime = (item: TimelineItem, t: number) =>
+  clamp(item.inPoint + (t - item.start) * item.speed, item.inPoint, item.outPoint);
+
+/** CSS filter for an item's colour effects (undefined when neutral). */
+export function effectsFilter(e: Effects): string | undefined {
+  if (e.brightness === 1 && e.contrast === 1 && e.saturation === 1) return undefined;
+  return `brightness(${e.brightness}) contrast(${e.contrast}) saturate(${e.saturation})`;
+}
+
+/** Audio fade envelope (0–1) of an item at sequence time `t` from its own Fade In / Fade Out. */
+export function fadeGain(item: Pick<TimelineItem, 'start' | 'end' | 'fadeIn' | 'fadeOut'>, t: number) {
+  let g = 1;
+  if (item.fadeIn > 0) g *= clamp((t - item.start) / item.fadeIn, 0, 1);
+  if (item.fadeOut > 0) g *= clamp((item.end - t) / item.fadeOut, 0, 1);
+  return g;
+}
+
+export interface TransitionSettings {
+  direction: WipeDirection;
+  softness: number;
+  quickness: number;
+}
+
+export const DEFAULT_TRANSITION_SETTINGS: TransitionSettings = { direction: 'right', softness: 0.5, quickness: 0.8 };
+
+/** Edge direction as a unit-L1 vector in GL uv space (y up), and the CSS gradient keyword that matches it. */
+/*! Directional Wipe / Zoom transition maths adapted from gl-transitions (https://github.com/gl-transitions/gl-transitions):
+ * DirectionalWipe.glsl by gre and SimpleZoom.glsl by 0gust1 — MIT License,
+ * Copyright (c) 2017-present gl-transitions contributors. See THIRD_PARTY_NOTICES.md. */
+export const WIPE_DIRECTIONS: Record<WipeDirection, { v: [number, number]; css: string; label: string }> = {
+  right: { v: [1, 0], css: 'to right', label: 'Left to right' },
+  left: { v: [-1, 0], css: 'to left', label: 'Right to left' },
+  up: { v: [0, 1], css: 'to top', label: 'Bottom to top' },
+  down: { v: [0, -1], css: 'to bottom', label: 'Top to bottom' },
+  upRight: { v: [0.5, 0.5], css: 'to top right', label: 'Bottom-left to top-right' },
+  upLeft: { v: [-0.5, 0.5], css: 'to top left', label: 'Bottom-right to top-left' },
+  downRight: { v: [0.5, -0.5], css: 'to bottom right', label: 'Top-left to bottom-right' },
+  downLeft: { v: [-0.5, -0.5], css: 'to bottom left', label: 'Top-right to bottom-left' },
+};
+
+const smoothstep = (e0: number, e1: number, x: number) => {
+  if (e0 === e1) return x < e0 ? 0 : 1;
+  const t = clamp((x - e0) / (e1 - e0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Directional Wipe mask of the incoming picture — gl-transitions "DirectionalWipe.glsl" (author gre, MIT;
+ * see THIRD_PARTY_NOTICES.md). The shader's mix factor is
+ *   m = 1 − smoothstep(−s, 0, v·uv − (d − 0.5 + p·(1 + s))),  v = dir / (|dir.x| + |dir.y|),  d = v·(0.5, 0.5).
+ * Measured along the CSS gradient line (position g = v·uv − min(v·uv) ∈ [0, 1]) this is
+ *   m(g) = 1 − smoothstep(−s, 0, g − p·(1 + s)),
+ * so a linear-gradient sampled at the smoothstep's knots reproduces the shader on the frame.
+ */
+export function wipeMask(direction: WipeDirection, softness: number, p: number): string {
+  const s = clamp(softness, 0, 1);
+  const c = p * (1 + s);
+  const { css } = WIPE_DIRECTIONS[direction] ?? WIPE_DIRECTIONS.right;
+  if (s < 0.005) return `linear-gradient(${css}, #000 ${(c * 100).toFixed(3)}%, transparent ${(c * 100).toFixed(3)}%)`;
+  const stops: string[] = [];
+  const N = 10;
+  for (let k = 0; k <= N; k++) {
+    const g = c - s + (s * k) / N;
+    const m = 1 - smoothstep(-s, 0, g - c);
+    stops.push(`rgba(0,0,0,${m.toFixed(4)}) ${(g * 100).toFixed(3)}%`);
+  }
+  return `linear-gradient(${css}, ${stops.join(', ')})`;
+}
+
+/** Value of the Directional Wipe mask at a point of the frame (x, y in 0–1, y down) — for tests and checks. */
+export function wipeAt(direction: WipeDirection, softness: number, p: number, x: number, y: number) {
+  if (p <= 0) return 0;
+  const s = clamp(softness, 0, 1);
+  const [vx, vy] = (WIPE_DIRECTIONS[direction] ?? WIPE_DIRECTIONS.right).v;
+  const uvY = 1 - y;
+  const d = vx * 0.5 + vy * 0.5;
+  return 1 - smoothstep(-s, 0, vx * x + vy * uvY - (d - 0.5 + p * (1 + s)));
+}
+
+/**
+ * Picture of the two slots during a transition at progress `p` (0 → 1):
+ * crossfade — incoming fades in over the outgoing; dip — outgoing fades to black, then incoming fades up;
+ * slide — incoming slides in from the right edge over the outgoing;
+ * wipe — gl-transitions DirectionalWipe (a soft edge travels across, revealing the incoming picture);
+ * zoom — gl-transitions SimpleZoom (author 0gust1, MIT): zooms into the outgoing picture, then fades to the
+ * incoming one: from = zoom(uv, smoothstep(0, q, p)), mix = smoothstep(q − 0.2, 1, p).
+ */
+export function transitionStyle(
+  kind: TransitionKind,
+  p: number,
+  role: 'out' | 'in',
+  settings: TransitionSettings = DEFAULT_TRANSITION_SETTINGS,
+): { opacity: number; transform?: string; mask?: string } {
+  if (role === 'out') {
+    if (kind === 'zoom' && p > 0) {
+      const q = clamp(settings.quickness, 0.2, 1);
+      const a = smoothstep(0, q, p);
+      // zoom(uv, a) samples 0.5 + (uv − 0.5)(1 − a): the picture is scaled by 1 / (1 − a) about the centre.
+      const scale = Math.min(60, 1 / Math.max(1e-3, 1 - a));
+      return { opacity: 1, transform: `scale(${scale.toFixed(4)})` };
+    }
+    return { opacity: kind === 'dip' ? clamp(1 - 2 * p, 0, 1) : 1 };
+  }
+  if (p <= 0) return { opacity: 0 };
+  if (kind === 'dip') return { opacity: clamp(2 * p - 1, 0, 1) };
+  if (kind === 'slide') return { opacity: 1, transform: `translateX(${((1 - p) * 100).toFixed(3)}%)` };
+  if (kind === 'wipe') return { opacity: 1, mask: wipeMask(settings.direction, settings.softness, p) };
+  if (kind === 'zoom') {
+    const q = clamp(settings.quickness, 0.2, 1);
+    return { opacity: smoothstep(q - 0.2, 1, p) };
+  }
+  return { opacity: p };
+}
+
+/** Whether `item` can be split at sequence time `t`, with the reason when it cannot. */
+export function splitCheck(layout: TimelineLayout, item: TimelineItem | null, t: number): { ok: boolean; reason: string } {
+  if (!item) return { ok: false, reason: 'Select a clip on the timeline' };
+  const next = layout.items[item.index + 1];
+  const outOverlap = next?.overlapIn ?? 0;
+  if (t < item.start || t > item.end) return { ok: false, reason: 'Move the playhead over this clip to split it' };
+  if (t < item.start + item.overlapIn || t > item.end - outOverlap) return { ok: false, reason: 'The playhead is inside a transition' };
+  if (t <= item.start + item.overlapIn + 0.1 || t >= item.end - outOverlap - 0.1) return { ok: false, reason: 'The playhead is on the clip’s edge' };
+  return { ok: true, reason: 'Split at the playhead (S)' };
+}
+
+/** Nearest item boundary (0…items.length) to sequence time `t` — used for drop / reorder targets. */
+export function boundaryAt(layout: TimelineLayout, t: number): number {
+  const edges = [0, ...layout.items.map((i) => i.end)];
+  let best = 0;
+  for (let b = 1; b < edges.length; b++) {
+    if (Math.abs(edges[b] - t) < Math.abs(edges[best] - t)) best = b;
+  }
+  return best;
+}
+
+export const boundaryTime = (layout: TimelineLayout, boundary: number) =>
+  boundary <= 0 ? 0 : (layout.items[boundary - 1]?.end ?? layout.total);
+
+/** Source range a clip plays when reached outside the timeline order (e.g. via a choice): its first placement, else whole. */
+export function rangeForClip(clip: Clip, sequence: SequenceItem[]) {
+  const item = sequence.find((i) => i.clipId === clip.id);
+  return item
+    ? { inPoint: item.inPoint, outPoint: item.outPoint, speed: item.speed || 1 }
+    : { inPoint: 0, outPoint: clip.duration, speed: 1 };
+}
