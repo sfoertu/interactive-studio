@@ -1,329 +1,455 @@
-# Faz 1 — Kullanıcı Deneyimi ve Arayüz Modernizasyonu: Ekran Yapısı, Akışlar ve Uygulama Planı
+# Faz 1 — Core UX ve Quick Tools: Ekran Yapısı, Akışlar, Teknik Keşif ve Uygulama Planı
 
-Sürüm 1.0 · 23 Aralık 2026 · Durum: **tasarım onayı bekliyor**. Bu belgede kod değişikliği yok.
-
-Kapsam (owner, 23 Aralık 2026):
-
-1. Görsel proje kategorileri ve modern başlangıç ekranı
-2. Easy, Creator ve Professional çalışma modları
-3. Uzun menülerin kaldırılması ve bağlama duyarlı araç panelleri
-4. Canlı önizlemeli efekt ve animasyon kütüphanesi
-5. Timeline, Story Flow ve Choice Design'ın korunması
-
-Sabit kurallar: CLAUDE.md §4 tasarım sistemi (48 px üst çubuk, 260 px sol panel, 300 px sağ panel, renkler, Inter,
-8 px ızgara), arayüz dili İngilizce, yeni çalışma zamanı bağımlılığı yok (framer-motion, lucide-react ve mevcut
-WebGL sahnesi yeterli), render motoru ve persist şeması v10 değişmez.
+Sürüm 2.0 · 23 Aralık 2026 · Esas belge: **Product Master Plan V3.0** · Durum: **owner onayladı (23 Aralık 2026)**; geliştirmeden önce tıklanabilir görsel prototipler onaya sunulacak.
+Bu belge kod değişikliği içermez. Sürüm 1.0'ın yerini alır; 1.0'daki 7 karar sorusu V3.0'a göre yeniden düzenlenip §11'de toplandı.
 
 ---
 
-## 1. Bugünkü durum: ölçülen sorunlar
+## 0. Başlangıç durumu (V3.0 §12: "main durumu doğrulansın")
 
-| Alan | Bugün | Sorun |
-|---|---|---|
-| Açılış | Doğrudan Editor açılıyor; boşsa ortada içe aktarma alanı var | Proje türü seçilemiyor, son projeler görünmüyor. Projeler yalnızca üst çubuktaki küçük Projects penceresinden açılıyor |
-| Inspector | Tek kaydırmalı panelde 7 bölüm: başlık, Start Scene, In/Out, Speed, Audio, Effects, Color, Interactive Choices, Transition (551 satır) | Seçilen klip için her şey alt alta duruyor. Bölümler kapalı olsa da liste uzun; geçiş seçilince ayrı bir panel açılıyor ama klip paneliyle aynı kalıbı kullanmıyor |
-| Çift tık menüsü | 7 komut + hız seçici | Bazı komutlar (Trim, Color, Effects) yalnızca Inspector'da bir bölümü açıyor; menü ile panel aynı işi iki yoldan yapıyor |
-| Araç çubuğu | Play, Split, Mark In, Mark Out, Effects, Audio, zoom | Seçime göre değişmiyor; overlay ya da efekt seçiliyken de klip araçları görünüyor |
-| Efekt kütüphanesi | 11 efekt kartı; üzerine gelince monitörde önizleme | Kartlarda seçili klibin görüntüsü yok. Geçişler, yazı animasyonları ve başlık stilleri ayrı yerlerde (Inspector, Choice Design) |
-| Zorluk seviyesi | Herkese aynı arayüz | Yeni kullanıcı için çok seçenek var; uzman için kısayollar ve sayısal girişler dağınık |
+`main` = `f4ec65f` üzerinde 23 Aralık 2026'da çalıştırıldı:
 
----
-
-## 2. Bilgi mimarisi (önerilen)
-
-```
-Home (başlangıç ekranı)
-├── Create: kategori kartları → yeni proje
-├── Recent projects (proje kütüphanesi)
-├── Open from file… · Recovery points
-└── Mode: Easy · Creator · Professional
-
-Workspace (bugünkü düzen korunur: 48 / 260 / esnek / 300)
-├── Header: Home · proje adı + kayıt durumu · Editor | Story Flow · mod seçici · Preview · Export · Settings
-├── Left panel: Media | Library (Effects · Transitions · Titles · Choice styles)
-├── Center: Monitor + bağlama duyarlı araç çubuğu + Timeline   |   Story Flow
-├── Right panel: bağlama duyarlı Inspector (seçime göre tek konu, sekmeli)
-└── Overlay'ler: Preview · Choice Design Studio · Export · Settings
-```
-
-Ana kural: **modlar ve paneller yalnızca neyin görüneceğini değiştirir, veriyi değiştirmez.** Professional modda
-yapılan bir ayar Easy modda silinmez, sıfırlanmaz ve sessizce gizlenmez. Panel bunu "2 advanced settings ·
-Show in Professional" gibi küçük bir etiketle belirtir.
-
----
-
-## 3. Ekran yapısı
-
-### 3.1 Home: başlangıç ekranı
-
-Üst çubuk aynı yerde kalır (48 px). Altında, ortalanmış tek sütun (en fazla 1120 px):
-
-```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│ ▶ Interactive Studio                                   [Creator ▾]  ⚙        │ 48 px
-├──────────────────────────────────────────────────────────────────────────────┤
-│  Create a new story                                                          │
-│  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌────────┐ │
-│  │ [görsel] │ │ [görsel] │ │ [görsel] │ │ [görsel] │ │ [görsel] │ │   +    │ │
-│  │ Product  │ │Cinematic │ │ Personal │ │ Social   │ │ Learning │ │ Blank  │ │
-│  │ ad 16:9  │ │ story    │ │ & vlog   │ │ vertical │ │ & quiz   │ │project │ │
-│  └──────────┘ └──────────┘ └──────────┘ └──────────┘ └──────────┘ └────────┘ │
-│                                                                              │
-│  Recent projects                                   Open from file…  Recovery │
-│  ┌───────────────┐ ┌───────────────┐ ┌───────────────┐ ┌───────────────┐     │
-│  │  [thumbnail]  │ │  [thumbnail]  │ │  [thumbnail]  │ │  [thumbnail]  │     │
-│  │ Launch teaser │ │ Summer vlog   │ │ …             │ │ …             │     │
-│  │ 4 clips·0:42  │ │ 9 clips·2:10  │ │               │ │               │     │
-│  │ Edited today  │ │ Open in other │ │               │ │               │     │
-│  └───────────────┘ └───────────────┘ └───────────────┘ └───────────────┘     │
-│  (boşsa:) No projects yet — pick a category above to start.                  │
-└──────────────────────────────────────────────────────────────────────────────┘
-```
-
-- **Kategori kartı:** görsel + ad + bir satır açıklama + biçim etiketi (16:9 / 9:16). Üzerine gelince kart hafifçe
-  yükselir ve o kategorinin seçim düğmesi stili canlı oynar (gerçek `ChoiceButtons`, `still` değil). Reduced motion
-  açıksa hareket olmaz.
-- **Kategori görselleri:** stok fotoğraf ya da örnek video kullanılmaz (CLAUDE.md §1 ve §4). Satır içi SVG
-  çizimler kullanılır: koyu yüzey üstünde soyut sahne ve dal biçimleri, vurgu rengi `#3B82F6` ve kategoriye özgü tek
-  bir ikinci ton. Bağımlılık ve dosya eklenmez.
-- **Son projeler:** Paket 3 kütüphanesinden gelir (küçük resim, ad, klip sayısı, süre, düzenlenme zamanı,
-  "Open in another tab" rozeti). Kartın ⋯ menüsünde Rename, Duplicate, Save to file…, Delete bulunur.
-- **Projects penceresi:** Home'a taşınır. Kurtarma noktaları ve dosya işlemleri aynı işlevlerle Home'da kalır
-  (`store/library.ts` değişmez).
-
-### 3.2 Kategoriler: ne ayarlarlar
-
-Bir kategori yalnızca **başlangıç ayarı ve rehberlik** verir. Sahte klip, örnek metin ya da örnek medya eklemez,
-çünkü klipler gerçek videolardır.
-
-| Kategori | Biçim | Seçim stili (mevcut preset) | Yazı animasyonu | Rehber kartı (Editor'de kapatılabilir) |
-|---|---|---|---|---|
-| Product ad | 16:9 | Editorial | Slide Up | Hook → ürün → iki seçenek → CTA |
-| Cinematic story | 16:9 | Cinema Glass | Fade | Açılış sahnesi → karar → iki dal → sonlar |
-| Personal & vlog | 16:9 | Minimal Line | Word Reveal | Klipleri sıraya koy, başlık ekle |
-| Social vertical | 9:16 | Sticker Tag | Pop | İlk 2 saniye kanca, kısa seçim, karar süresi açık |
-| Learning & quiz | 16:9 | Numbered Pill | Typewriter | Soru sahnesi → doğru / yanlış dalı → özet |
-| Interactive adventure | 16:9 | Tactical HUD | Glitch | Başlangıç → çoklu dal → sonlar |
-| Blank project | 16:9 | (varsayılan) | (varsayılan) | — |
-
-Veri: proje durumunda isteğe bağlı `category` alanı. Daha önce `offsetX` / `scale` gibi isteğe bağlı alanlarda olduğu
-gibi alan yoksa "blank" sayılır ve **persist sürümü v10 kalır**. Persist'e fikstür testi eklenir. Kategori daha sonra
-proje ayarlarından değiştirilebilir; değiştirmek mevcut tasarımı ezmez, yalnızca rehber kartını değiştirir.
-
-### 3.3 Çalışma modları
-
-Mod seçici üst çubukta, Settings'in solunda küçük bir açılır menü olarak durur (`Creator ▾`). Home'da da ilk
-açılışta sorulur. Mod **bir tarayıcı tercihidir** (localStorage'da ayrı anahtar, projeye yazılmaz; Choice Design
-favorileri ve ses tercihiyle aynı yöntem). Klavye: Ctrl/⌘+1·2·3 (yazı alanlarında devre dışı).
-
-| Özellik | Easy | Creator (varsayılan) | Professional |
-|---|---|---|---|
-| Import, sıralama, sürükle bırak, trim tutamakları | ✓ | ✓ | ✓ |
-| In/Out sayısal giriş, Mark In/Out (I/O) | — (yalnızca tutamaklar) | ✓ | ✓ |
-| Split, Delete, Undo/Redo | ✓ | ✓ | ✓ |
-| Hız | 0.5× / 1× / 2× | 0.5× / 1× / 2× | 0.5× / 1× / 2× |
-| Ses | Volume + Mute | + Fade In/Out | + Fade In/Out |
-| Renk | Presetler (Black & White, Cinematic, Reset) | + 3 kaydırıcı | + 3 kaydırıcı, sayısal değer |
-| Geçişler | Crossfade, Dip to Black | Tüm türler | Tüm türler + yön, yumuşaklık, zoom payı |
-| Efektler | Kütüphaneden uygula, şiddet | + başlangıç / süre | + efekte özgü parametreler |
-| Overlay'ler (başlık, altyazı, logo) | Başlık + altyazı, hazır konumlar | Tümü | Tümü + % konum |
-| Seçimler | Etiket + hedef, stil kartları | + Choice Design Studio | + Studio'nun tüm kategorileri |
-| Story Flow | ✓ | ✓ | ✓ |
-| Download Last Frame, Manage stored media | — | ✓ | ✓ |
-| Zaman çizelgesi izleri | V1 + A1; overlay / efekt izi yalnızca içerik varsa | Tüm izler | Tüm izler + kısayol yardımı (?) |
-| Export | MP4 1080p | MP4 1080p | MP4 1080p (ayarlar sonraki fazda) |
-
-Kurallar:
-
-- Easy modda gizlenen bir ayar kullanılmışsa panelde "Advanced: Fade In 0.5 s · Show in Professional" satırı çıkar
-  (değer görünür, düzenlemek için tek tık). Sessizce gizlenmez, sıfırlanmaz.
-- Easy modda zaman çizelgesinde içerik taşıyan bir iz asla gizlenmez.
-- Mod değişince seçim, oynatma kafası ve açık paneller korunur.
-- Klavye kısayollarının hepsi her modda çalışır. Easy modda yalnızca ipuçları gösterilmez.
-
-### 3.4 Bağlama duyarlı Inspector (sağ panel, 300 px)
-
-Panel aynı anda tek bir konu gösterir. Konuyu seçim belirler, başlıkta neyin seçili olduğu yazar. Uzun kaydırma
-yerine başlığın altında **sekmeler** (segmented control) bulunur:
-
-```
-┌ Inspector ───────────────────────────┐
-│ [thumb] smoke-1 · Copy 2 of 2        │  ← seçili öğe
-│ ┌──────┬───────┬───────┬─────┬──────┐ │
-│ │ Clip │ Audio │ Color │ FX  │Choice│ │  ← sekmeler (moda göre)
-│ └──────┴───────┴───────┴─────┴──────┘ │
-│  (yalnızca seçili sekmenin içeriği)  │
-│                                      │
-│  Advanced: 1 setting · Show          │  ← Easy modda gizlenen değer varsa
-└──────────────────────────────────────┘
-```
-
-| Seçim | Panel | Sekmeler |
-|---|---|---|
-| Hiçbir şey | Project | Format (16:9 / 9:16), Start scene, Category, Story summary (sahne / seçim sayısı, sonlar) |
-| Zaman çizelgesindeki klip kopyası | Clip | Clip (ad, In/Out, hız, Start scene) · Audio · Color · Effects · Choices |
-| Media'daki klip (zaman çizelgesinde yok) | Clip (kaynak) | Clip · Choices ("Add to timeline" düğmesiyle) |
-| Geçiş bandı | Transition | Tür kartları (canlı küçük önizleme) + ayarlar |
-| Efekt şeridi | Effect | Intensity, Start, Duration, parametreler |
-| Overlay | Title / Subtitle / Logo | Content · Style · Position · Timing |
-| Story Flow düğümü | Clip | Choices sekmesi önde açılır |
-
-- `focusInspector(section)` korunur ve doğru sekmeyi açar. Çift tık menüsü ve araç çubuğu düğmeleri doğrudan sekmeye
-  gider.
-- Son kullanılan sekme seçim türüne göre oturum boyunca hatırlanır.
-- Mevcut bileşenler parçalanarak taşınır (Inspector.tsx 551 satır → sekme başına bir dosya). Mantık ve store
-  çağrıları değişmez.
-
-### 3.5 Bağlama duyarlı araç çubuğu ve kısaltılmış menüler
-
-Araç çubuğu (zaman çizelgesinin üstünde) seçime göre değişir. Sol grup sabit (Play, Undo, Redo), orta grup bağlama
-göre değişir, sağ grup sabit (zoom, Fit):
-
-| Seçim | Orta grup |
+| Kontrol | Sonuç |
 |---|---|
-| Klip kopyası | Split · Trim · Speed ▾ · Effects · Audio · Color |
-| Geçiş | Type ▾ · Duration · Remove |
-| Efekt | Intensity · Duplicate · Delete |
-| Overlay | Edit text · Style · Delete |
-| Hiçbir şey | Add title · Add subtitle · Add logo · Effects |
+| Birim testleri | 75/75 |
+| Tarayıcı smoke testi (Edge headless) | 15/15 |
+| Production build | ✓ |
+| Lisans kapısı | 21 MIT · 9 ISC · 1 BSD-3 (onaylı `d3-ease`) |
 
-Çift tık menüsü 7 komuttan **en sık 4 komut + More ▸** düzenine iner: Split, Speed, Effects, Delete; More altında Trim,
-Color, Download Last Frame. Easy modda More altında yalnızca Color kalır. Mevcut kurallar (Split'in devre dışı
-kalma koşulları, Esc ile kapanma, oynatma kafasının yerinde kalması) aynen korunur.
+Henüz yapılmamış ölçümler: gerçek medyayla performans (M-2), export sonrası bellek (M-3), preview ↔ export referans kare eşitliği (T-8). Bunların planı §9'da.
 
-### 3.6 Library: canlı önizlemeli efekt ve animasyon kütüphanesi (sol panel)
+V3.0'ın getirdiği yön değişiklikleri:
 
-Sol panelde iki sekme olur: **Media | Library**. Bugünkü "Effects" sekmesi Library'ye dönüşür. Library'nin üstünde
-arama alanı ve dört kategori çipi bulunur:
+- Ürün **Creative Studio** çatısına dönüşüyor. Yeni giriş noktaları: Quick Tools, Video, Presentation ve Interactive Studio.
+- Hepsi tek proje / medya / render çekirdeğini kullanıyor.
+- Faz 1 iki parçaya ayrılıyor: **1A** Home, modlar ve sade Inspector · **1B** ilk basit Quick Tools.
+- Presentation Studio Faz 1'de yalnızca giriş noktası ve keşif. Pilotu **2C**'de.
 
-```
-┌ Media  Library ──────────────┐
-│ [🔍 Search effects…        ] │
-│ (Effects)(Transitions)(Titles)(Choice styles) │
-│ ┌─────────┐ ┌─────────┐      │
-│ │ [canlı] │ │ [canlı] │      │  ← seçili klibin karesi üstünde efekt
-│ │ Zoom In │ │ Shake   │      │
-│ └─────────┘ └─────────┘      │
-│ Shader effects · WebGL       │
-│ ┌─────────┐ ┌─────────┐      │
-│ │ Bloom   │ │ CRT     │ …    │
-│ └─────────┘ └─────────┘      │
-│ ★ Favorites · Recent         │
-└──────────────────────────────┘
-```
+---
 
-- **Canlı önizleme:** her kart, seçili kopyanın (yoksa oynatma kafasının altındaki klibin) **gerçek bir karesini**
-  gösterir. Kare `lib/frameGrab.ts` ile bir kez alınıp ≤ 240 px'e küçültülür ve oturumda önbelleğe alınır. Kart
-  durağanken efektin orta noktası (u = 0.5) **statik** olarak çizilir. Üzerine gelince ya da odaklanınca efekt
-  `fxFrame(effects, u)` ile döngüde oynar. Shader efektleri paylaşılan WebGL sahnesiyle (`lib/gl/stage.ts`) çizilir.
-  **Aynı anda yalnızca üzerine gelinen kart canlıdır**; böylece onlarca video ya da WebGL bağlamı açılmaz. Mevcut
-  monitör önizlemesi (hover → monitörde dene) korunur.
-- **Transitions:** Crossfade, Dip to Black, Slide, Directional Wipe, Zoom. Karta iki komşu klibin kareleri ile
-  `transitionStyle` uygulanarak canlı geçiş oynatılır. Tıklayınca seçili geçişin türü değişir; geçiş seçili değilse
-  "Select a crossfade on the timeline" ipucu çıkar. Sürükle bırak ile iki klibin birleşim noktasına bırakma Faz 1'in
-  ikinci yarısındadır (bkz. F1-6).
-- **Titles:** başlık / altyazı stilleri (font, Text effect ve yazı animasyonu birleşimleri, ör. "Cinema Gold · Fade",
-  "Neon Tube · Neon Flicker"). Bunlar Choice Design'daki mevcut tarifleri (`TEXT_EFFECT_RECIPES`, text animation)
-  yeniden kullanır. Tıklayınca oynatma kafasında başlık overlay'i ekler. Not: overlay'lerin bugün yazı animasyonu
-  yok; bu Faz 1'de yeni bir özellik olur (bkz. Karar 5).
-- **Choice styles:** mevcut 26 preset aynı kart bileşenleriyle (`PRESET_TRAITS` küçük resimleri). Tıklayınca seçili
-  sahnenin tasarımına uygular; ayrıntılı düzenleme için "Open Choice Design Studio" düğmesi bulunur. Studio aynen kalır.
-- **Erişilebilirlik:** kartlar düğme olarak çalışır (Enter / Space uygular, odaklanınca önizler), `prefers-reduced-motion`
-  açıksa yalnızca statik kare gösterilir.
+## 1. Mevcut özelliklerin V3.0 karşısındaki durumu
 
-### 3.7 Korunan ekranlar
-
-| Ekran | Faz 1'de değişen | Değişmeyen |
+| V3.0 öğesi | Durum | Not |
 |---|---|---|
-| Timeline | Araç çubuğu bağlama duyarlı; Easy modda boş izler gizli | Ölçek, sürükleme, crossfade, ripple, izler, kısayollar, `SequenceVideo` |
-| Story Flow | Düğüm seçilince Inspector Choices sekmesi | Düğüm kartları, kenarlar, bağlantı düzenleme |
-| Choice Design Studio | Library'den açılabilir | 7 kategori, sahne, tüm presetler ve animasyonlar |
-| Preview, Export | — | Tamamı |
-| Proje kütüphanesi | Arayüzü Home'a taşınır | `store/library.ts`, otomatik kayıt, kurtarma noktaları, kilitler |
+| Timeline, kopya başına trim, split, hız, ses, renk, efektler, overlay'ler, crossfade ve 5 geçiş türü | **Var** | Korunacak çekirdek |
+| Story Flow, Choice Design (26 stil, 7 kategori), branching Preview | **Var** | Korunacak; Story Flow yalnızca Interactive'de görünür olacak (§3.6) |
+| MP4 export (1080p, 30 fps, H.264 + AAC) | **Var** | Çözünürlük, bit hızı ve fps sabit; Quick Tools için seçenek gerekiyor (§5.2) |
+| Proje kütüphanesi, otomatik kayıt, kurtarma noktaları, dosyaya kaydet / aç | **Var** | Faz 0 Paket 3. Arayüzü Home / My Projects'e taşınacak |
+| Medya bağlantıları (handle + kopya) | **Var** | Quick Tools sonuçları da aynı yolla saklanacak |
+| Efekt kartı canlı önizleme | **Kısmen** | Monitörde hover önizleme var; kart üstünde gerçek animasyon yok |
+| Metin animasyonu | **Kısmen** | 13 animasyon (Instant hariç) yalnızca seçim düğmelerinde. Başlık / altyazı overlay'lerinde yok |
+| Hareket (motion) | **Kısmen** | Zoom In ve Camera Shake var; pop / bounce / slide / pan yok |
+| Fotoğraf medyası | **Yok** | Klipler yalnızca video (`.mp4` / `.webm`). Kişisel, reklam ve sunum akışları için şart |
+| Ayrı ses izi (müzik, ses kaydı) | **Yok** | Ses yalnızca klibe bağlı |
+| Şablon / yer tutucu medya | **Yok** | Çevrimdışı klip mekanizması (Locate file) yer tutucu olarak kullanılabilir (§5.4) |
+| Altyazı | **Kısmen** | Elle yazılan altyazı overlay'i var; SRT içe aktarma ve otomatik altyazı yok |
+| Quick Tools | **Yok** | Çekirdek yeniden kullanılabilir (§5) |
+| PDF sayfa render'ı | **Yok** | Lisansı uygun kütüphane gerekiyor (§8.3) |
+| Free / Pro ayrımı, ödeme | **Yok** | Faz 1'de ödeme yok; yalnızca rozet yeri ayrılır (§11, karar 8) |
+
+---
+
+## 2. Bilgi mimarisi
+
+```
+Home ─ arama · New Project
+├── Quick Tools      araç merkezi: Video · Audio · Image · PDF; 6 kısayol, favoriler, son kullanılanlar
+├── Templates        amaç ve tarz filtreleri, örnek kartları, Use Template
+├── My Projects      proje kütüphanesi, kurtarma noktaları, Open from file…
+└── Create           Video Studio · Presentation Studio · Interactive Studio
+
+Workspace: ortak editör (Video / Presentation / Interactive aynı proje şeması)
+├── Header       Home · proje adı + kayıt durumu · format · workspace · mod · undo/redo · Preview · Export
+├── Sol ray      Media · Templates · Text · Effects · Motion · Audio · Color · Captions · Interactive
+├── Orta         büyük canvas (preview) + bağlama duyarlı araç çubuğu + timeline (Easy: sahne kartları)
+└── Sağ          Inspector: seçilen nesne ve aktif araç · Basic / Advanced
+```
+
+Kurallar (V3.0 §5–6):
+
+- Modlar ve workspace'ler **ayrı editör değildir**. Aynı proje, clip id, seçim ve timeline verisini kullanırlar.
+- Mod ya da workspace değiştirmek ileri ayarları ve sahne bağlantılarını silmez.
+- Quick Tools proje açmayı zorunlu kılmaz ve orijinal dosyaya dokunmaz.
+
+---
+
+## 3. Ekran taslakları
+
+### 3.1 Home
+
+```
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│ ▶ Creative Studio   Home  Quick Tools  Templates  My Projects  [🔍 Search…] [+ New] ⚙│ 48
+├──────────────────────────────────────────────────────────────────────────────────┤
+│  What do you want to do?                                                         │
+│  Quick Tools                                                       All tools ›   │
+│  [✂ Trim] [⧉ Merge] [⇄ Convert] [⇲ Compress] [▭ Resize] [PDF to Video · soon]    │
+│                                                                                  │
+│  Create                                                                          │
+│  ┌ Video Studio ─────────┐ ┌ Presentation Studio ─┐ ┌ Interactive Studio ───┐    │
+│  │ Edit clips and photos │ │ PDF, photos, video   │ │ Branching stories     │    │
+│  │ into a film           │ │ as scenes (pilot)    │ │ with choices          │    │
+│  └───────────────────────┘ └──────────────────────┘ └───────────────────────┘    │
+│                                                                                  │
+│  Start from a purpose                                          Templates ›       │
+│  (Personal & Memories)(Commercial & Ads)(Animation & Cartoon)(Cinema & Film)     │
+│  (Social Media)(Education & Interactive)                                         │
+│                                                                                  │
+│  Recent projects                                               My Projects ›     │
+│  [thumb · title · 4 clips · 0:42 · Edited today] ×4                              │
+└──────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- Home'da sabit sayıda kart var: 6 araç kısayolu, 3 stüdyo, 6 amaç, en fazla 4 son proje. Araç sayısı büyüse de
+  Home uzamaz (V3.0 §3).
+- Henüz desteklenmeyen bir araç gizlenmez. Kartta "soon" etiketi ve kısa bir açıklama olur (V3.0 §3).
+- Uygulama açılırken: ilk açılışta ve hiç proje yokken Home açılır; aksi halde son proje doğrudan açılır. Bu bir
+  öneri, karar 1'de.
+
+### 3.2 Quick Tools: araç merkezi ve araç sayfası
+
+```
+Quick Tools   [🔍 Search tools]   (Video)(Audio)(Image)(PDF)    ★ Favorites · Recent
+┌ Trim ────┐ ┌ Merge ───┐ ┌ Speed ───┐ ┌ Remove ──┐ ┌ Compress ┐ ┌ Frame to ┐
+│ Cut start│ │ Join     │ │ 0.5–2×   │ │ audio    │ │ Smaller  │ │ image    │
+│ and end  │ │ clips    │ │          │ │          │ │ file     │ │          │
+└──────────┘ └──────────┘ └──────────┘ └──────────┘ └──────────┘ └──────────┘
+```
+
+Her aracın tek sayfası, dört adım (V3.0 §3: seç → ayarla → önizle → indir):
+
+```
+┌ ← Quick Tools   Trim video ────────────────────────────────────────────────────┐
+│ ① Choose file      ② Adjust              ③ Preview           ④ Save            │
+│ ┌────────────────────────────────────────────┐  ┌ Settings ──────────────────┐ │
+│ │               büyük önizleme               │  │ Start 00:02.0  End 00:09.5 │ │
+│ │                                            │  │ Output: MP4 · H.264 + AAC  │ │
+│ ├────────────────────────────────────────────┤  │ 1920×1080 · 30 fps         │ │
+│ │ [▶] ─────[■■■■■■■■■■■■■■■]──── tutamaklar  │  │ ≈ 9 MB (estimate)          │ │
+│ └────────────────────────────────────────────┘  │ Takes about as long as the │ │
+│                                                 │ clip (re-encoded)          │ │
+│                                                 │ [Save MP4]  Open in Editor │ │
+│                                                 └────────────────────────────┘ │
+│  İşlem sırasında: ilerleme çubuğu · Cancel · hata olursa açık mesaj            │
+│  Original file is never changed.                                               │
+└────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- Merge'de birden fazla dosya sürüklenip sıralanabilir.
+- **Open in Editor** orijinal dosyayı değil, sonucu içeren **yeni bir proje** açar (V3.0 §6).
+- Her araç sayfasında küçük bir "What works" bağlantısı olur. Bu, giriş / çıkış formatı matrisini (§5.3) açar.
+
+### 3.3 Templates
+
+Amaç ve tarz filtreleri (V3.0 §2 ve §8) kullanılır. Kartlarda örnek, süre, format ve **Use Template** bulunur.
+Bir şablon gerçek, düzenlenebilir bir proje olarak açılır; videolar yer tutucu olarak gelir (§5.4). Oynatılabilir
+örnek çıktı lisanslı örnek medya gerektirir (karar 6).
+
+### 3.4 Workspace (Creator modu)
+
+```
+┌ Header 48 ───────────────────────────────────────────────────────────────────────┐
+├──┬ Library 260 ─────┬ Canvas (esnek, mümkün olduğunca büyük) ──┬ Inspector 300 ──┤
+│▣ │ [🔍 Search]       │                                          │ smoke-1 · Copy 2│
+│T │ (Effects)(Looks)  │        preview  +  güvenli alan rehberi  │ [Basic|Advanced]│
+│✦ │ ┌────┐ ┌────┐     │        seç / sürükle / yerinde yazı      │ Clip Audio Color│
+│◎ │ │canlı│ │canlı│    │                                          │ FX   Choices    │
+│♪ │ └────┘ └────┘     ├──────────────────────────────────────────┤                 │
+│◐ │                   │ bağlama duyarlı araç çubuğu              │                 │
+│CC│                   │ Text · FX · V1 · A1 (timeline)           │                 │
+│⑂ │                   │                                          │                 │
+└──┴───────────────────┴──────────────────────────────────────────┴─────────────────┘
+ ray 56
+```
+
+- **Sol ray** (V3.0 §6): Media, Templates, Text, Effects, Motion, Audio, Color, Captions, Interactive. Bir simgeye
+  tıklanınca yalnızca o kütüphane açılır; aktif simgeye yeniden tıklamak paneli kapatır ve preview büyür. Ray
+  CLAUDE.md §4'teki 260 px'e eklenir. Önerilen ölçü 56 + 260 px (karar 2).
+- **Inspector**: seçili nesne için tek konu, sekmeler, **Basic / Advanced** (V3.0 §6: uzun tek panel yok).
+
+| Seçim | Inspector |
+|---|---|
+| Hiçbir şey | Project: format, workspace, start scene, story summary |
+| Klip kopyası | Clip · Audio · Color · Effects · Choices |
+| Geçiş | Type (canlı kartlar) · Settings |
+| Efekt şeridi | Intensity · Timing · Parameters |
+| Overlay | Content · Style · Position · Timing |
+| Sol raydaki aktif araç (ör. Color) | Seçili kopya için o aracın parametreleri |
+
+- **Araç çubuğu** seçime göre değişir. Çift tık menüsü 4 komut + More ▸ düzenine iner (Split, Speed, Effects,
+  Delete; More altında Trim, Color, Download Last Frame).
+
+### 3.5 Modlar (V3.0 §5)
+
+| | Easy | Creator | Professional |
+|---|---|---|---|
+| Orta alan | Büyük preview + **sahne kartları** (sıralanabilir şerit; aynı `sequence` verisi) | Sade timeline (V1, A1; Text / FX izleri içerik varsa) | Tam timeline, tüm izler, sayısal girişler |
+| İşlemler | Medya değiştir, metin / müzik ekle (müzik 2A), tarz seç, sırala, export | Kesme / bölme, katmanlar, geçiş, altyazı, motion, efekt | Hassas zamanlama, renk, ses, animasyon, Story Flow, Choice Design Studio |
+| Inspector | Yalnızca Basic | Basic, Advanced açılabilir | Varsayılan Advanced |
+
+Mod bir tarayıcı tercihidir (localStorage'da ayrı anahtar). Easy'de kullanılmış ama görünmeyen bir ayar, panelde
+"Advanced: 1 setting · Show" satırıyla görünür kalır. Kısayollar her modda çalışır.
+
+### 3.6 Workspace'ler
+
+| Workspace | Faz 1'de |
+|---|---|
+| Video | Bugünkü editör; Story Flow sekmesi gizli |
+| Interactive | Story Flow + Choice Design görünür (V3.0 §6: "normal film düzenleyene dayatılmaz") |
+| Presentation | Home'da "pilot" kartı; açınca ne geleceğini anlatan ekran. Gerçek iş akışı 2C'de |
+
+Güvenlik kuralı: projede **en az bir seçim varsa** Story Flow sekmesi her workspace'te görünür. Var olan dallanma
+hiçbir zaman gizlenmez.
+
+### 3.7 Presentation Studio (2C ekran taslağı, keşif için)
+
+```
+├ Pages 260 ───────┬ Canvas ─────────────────────────────┬ Inspector ─────┤
+│ ☑ 1 [sayfa]  6 s │  seçili sayfa (sahne) + üst katman  │ Page: duration │
+│ ☑ 2 [sayfa]  6 s │  metin / medya / grafik             │ Crop · Fit     │
+│ ☐ 3 [sayfa]      │                                     │ Animation      │
+│ + Add PDF/photo  │  [◀ Prev] [Present ▶] [Next ▶]      │ Voice-over ●   │
+└──────────────────┴─────────────────────────────────────┴────────────────┘
+```
+
+Sayfalar ortak sahne modeline eşlenir: her sayfa bir görsel sahne olur. Çıktılar: MP4, canlı sunum (tam ekran,
+ileri / geri) ve seçimli sunum (mevcut Preview oynatıcısı). Seçim içeren bir sunum MP4'e aktarılırken rota açıkça
+seçilir (V3.0 §4).
 
 ---
 
 ## 4. Kullanıcı akışları
 
-**A. İlk açılış (proje yok)**
-1. Home açılır. Mod sorusu çıkar: "How do you like to work?" Easy / Creator / Professional, her birinde bir satır
-   açıklama; sonradan değiştirilebilir.
-2. Kullanıcı kategori kartına tıklar (ör. Social vertical) → proje 9:16 ve Sticker Tag ile oluşur → Editor açılır,
-   içe aktarma alanı görünür, rehber kartı Media panelinin üstündedir.
-3. Videolar sürükleniyor → zaman çizelgesine sırayla eklenir (bugünkü kural).
-
-**B. Geri dönen kullanıcı**
-1. Uygulama son projeyi doğrudan açar (bugünkü davranış, hızlı başlangıç).
-2. Home'a logo ya da Home düğmesiyle dönülür. Son projeler orada listelenir; başka sekmede açık olan proje rozetlidir.
-   (Alternatif: her açılışta Home. Bkz. Karar 1.)
-
-**C. Düz kurgu (Easy)**
-Import → sırala → tutamaklarla kırp → Library'den efekt / geçiş → başlık ekle → Preview → Export.
-Inspector'da en fazla 3 sekme görünür (Clip · Audio · Color).
-
-**D. Dallanan hikâye (Creator)**
-Import → Story Flow'da düğümleri bağla (seçim oluşur) → Inspector Choices sekmesi: etiket, hedef, geçiş →
-Library › Choice styles'dan stil → gerekirse Choice Design Studio → Preview'da seçimleri dene → Export (düz kurgu
-notu).
-
-**E. Hassas düzenleme (Professional)**
-Klip seç → araç çubuğunda Trim → In/Out sayısal giriş veya I/O → geçiş seç → yön / yumuşaklık → efekt şeridi →
-parametreler → S ile böl, Delete ile kaldır.
-
-**F. Mod değiştirme**
-Creator'dan Easy'ye geçilince seçili klip ve sekme korunur. Gizlenen bir değer kullanılıyorsa "Advanced" satırı
-görünür → "Show in Professional" ile tek tıkla moda geçilir.
-
-**G. Efekt deneme**
-Klip seçili → Library › Effects → kartlar seçili klibin karesini gösterir → üzerine gel: kart canlı oynar, monitör
-önizler → tıkla: oynatma kafasında uygulanır, efekt şeridi seçilir, Inspector Effect paneline geçer → Ctrl+Z geri
-alır.
+| # | Akış | Adımlar | Kabul |
+|---|---|---|---|
+| A | Quick Trim | Home → Trim → dosya sürükle → tutamaklar → Preview → Save MP4 | Editör açılmaz; dosya kaydedilir; orijinal değişmez; Cancel çalışır |
+| B | Merge | Quick Tools → Merge → 3 dosya → sürükleyerek sırala → Save | Çıktı süresi = toplam süre (±1 kare); ses senkronu korunur |
+| C | Quick → Editor | Herhangi bir araç sonucu → Open in Editor | Sonucu içeren yeni proje açılır; reload sonrası medya geri gelir |
+| D | Şablondan reklam (V3.0 §5) | Home → Commercial & Ads → şablon → Use Template → format seç → yer tutuculara medya → logo / metin → Export | Yer tutucular değişince kopya trimleri korunur; undo çalışır; export uzunluğu doğru |
+| E | Easy → Pro | Easy'de sahne kartları → ince ayar gerekince mod değiştir | Seçim, oynatma kafası ve veri aynı kalır |
+| F | Interactive | Create → Interactive Studio → import → Story Flow'da bağla → Choice Design → Preview | Bugünkü akış aynen çalışır (smoke senaryoları) |
+| G | Efekt deneme | Klip seç → Effects → karta gel (geçici önizleme) → tıkla ya da sürükle → Ctrl+Z | Önizleme veriyi değiştirmez; uygulama tek undo adımı (V3.0 §6) |
+| H | Sunum (2C) | Create → Presentation → PDF seç → sayfa seç / sırala / süre → metin / ses → Present ya da MP4 | 2C kabul testleri (§8.3) |
 
 ---
 
-## 5. Uygulama planı (onaydan sonra)
+## 5. Quick Tools teknik keşfi
 
-Her paket ayrı dalda yapılır, sonunda typecheck, build, birim testleri, lisans kontrolü ve smoke testi bir kez
-çalıştırılır. Her paketin sonunda onay alınır, push ya da deploy yapılmaz.
+### 5.1 Ortak işlem servisi (`lib/jobs/`, V3.0 §10)
 
-| Paket | İçerik | Testler | Tahmini büyüklük | Risk |
+Quick Tools ve editör aynı servisi kullanır:
+`runJob({ op, inputs, params, signal, onProgress }) → { blob, meta }`
+
+- Aynı anda tek iş çalışır (bellek). İlerleme, iptal (`AbortSignal`) ve açık hata mesajları vardır.
+- Sonuç bir Blob'dur: indirilir, ya da Open in Editor ile yeni projeye konur. Proje medyası `store/keep.ts` kopyası
+  olarak saklanır.
+- **Video işlemleri** mevcut render hattını kullanır. Proje store'una dokunmadan geçici bir `TimelineLayout`
+  kurulur ve `exportMp4` çağrılır. Böylece Trim, Merge, Speed ve Story Merge bugünkü motorla, aynı kare
+  hesaplarıyla çalışır.
+- **Görsel işlemleri** Canvas 2D kullanır (`drawImage`, `toBlob`).
+- **Ses işlemleri** `decodeAudioData` ile çözer. WAV kendi küçük kodlayıcımızla yazılır; M4A (AAC) WebCodecs
+  `AudioEncoder` + `mp4-muxer` ile yazılır. Yalnızca ses içeren MP4'ün bu kütüphaneyle yazılabildiği keşifte test
+  edilecek.
+
+### 5.2 Mevcut export'a gereken ekler (render motoru değişmez; owner onayı gerekir)
+
+Bugün `exportMp4` 1920×1080 ya da 1080×1920, 30 fps, 10 Mbit/s ve her zaman ses ile çalışıyor. Quick Tools için
+**isteğe bağlı** seçenekler eklenir. Verilmedikleri sürece bugünkü sonuç birebir aynı kalır; bu, mevcut smoke testi
+ve bir referans export karşılaştırmasıyla doğrulanır.
+
+| Seçenek | Hangi araç |
+|---|---|
+| `size` (genişlik × yükseklik) | Resize, Rotate (90°'de boyutlar yer değiştirir), kaynağın kendi boyutunda çıktı |
+| `videoBitrate` | Compress (yaklaşık boyut = bit hızı × süre; garanti verilmez) |
+| `fps` | Convert |
+| `audio: false` | Remove Audio |
+| Kopya başına `transform` (crop, rotate, flip) | Crop, Rotate / Flip. Aynı alan V3.0 §10'daki ortak modelin "transform"u olur |
+
+Kare çizimi (`computeFrame`, `transitionStyle`, `fxFrame`, GL geçişleri, overlay'ler) değişmez.
+
+### 5.3 Araç tablosu (var / kısmen / yok)
+
+Zorluk: S küçük, M orta, L büyük.
+
+| Araç | Durum | Nasıl | Zorluk | Risk | Faz |
+|---|---|---|---|---|---|
+| Trim | Kısmen (editörde var) | Geçici layout + export | S | Yeniden kodlama süresi ≈ klip süresi | 1B |
+| Split | Kısmen | İki ayrı export, ya da tek dosyada iki parça | S | — | 1B |
+| Merge | Kısmen | Çok klipli layout | S | Farklı en-boy oranları letterbox ile | 1B |
+| Story Merge (sahneleri düzleştir) | **Var** (Export) | Projeden: timeline sırası ya da seçilen rota | S–M | Rota seçimi yeni arayüz | 1B |
+| Change Speed | Kısmen | Kopya hızı (0.5× / 1× / 2×) | S | Dosyada ses perdesi değişiyor (bilinen kısıt) | 1B |
+| Remove Audio | Yok | `audio: false` | S | — | 1B |
+| Crop, Rotate / Flip | Yok | `transform` | M | Export ve preview eşitliği testi | 1B (onayla) |
+| Compress, Resize | Yok | `size`, `videoBitrate` | S–M | Sonuç boyutu tahmindir | 1B (onayla) |
+| Convert Video → MP4 | Kısmen | WebM → MP4 export | S | — | 1B |
+| Convert → WebM | Yok | WebM muxer gerekir (yeni bağımlılık) ya da `MediaRecorder` (gerçek zamanlı, kalite kontrolü zayıf) | M | Bağımlılık / lisans kararı | 2B |
+| Video to GIF | Yok | Kendi GIF (LZW) kodlayıcımız, yaklaşık 200 satır; bağımlılık yok | M | Dosya boyutu, renk paleti | 2B |
+| Video Frame to Image | **Var** (Download Last Frame) | `lib/frameGrab.ts` herhangi bir zamana genelleştirilir | S | — | 1B |
+| Image Resize / Crop / Rotate / Compress / Convert | Yok | Canvas; PNG / JPEG / WebP çıktı (Edge / Chrome'da test) | S | Diğer tarayıcılarda WebP çıktısı test edilmeli | 1B |
+| Extract Audio | Yok | WAV (kendi kodlayıcımız) / M4A | S–M | Yalnızca ses içeren M4A testi | 2B |
+| Trim / Merge Audio, Volume, Fade | Yok | OfflineAudioContext (export'taki karıştırma mantığı) | M | — | 2B |
+| MP3 çıktı | Yok | Bilinen JS kodlayıcıların lisansı (LAME tabanlı, LGPL) MIT/ISC politikasına uymaz | — | Önerilmez | — |
+| PDF to Images / Video | Yok | PDF render kütüphanesi gerekir (§8.3) | L | Lisans + güvenlik | 2C |
+| Slides to Video (PPTX) | Yok | MVP dışı (V3.0 §11). Öneri: önce PDF'e aktarılsın | — | — | sonrası |
+| Toplu işlemler | Yok | İş kuyruğu + bellek kontrolü | M | Bellek | ileri faz |
+
+### 5.4 Şablonlar için yer tutucu medya
+
+Bugün medyası bulunamayan bir klip "offline" olur ve **Locate file** ile bağlanır. `relinkClip` farklı bir dosyada
+kopya trimlerini yeniden sığdırıyor. Şablon yer tutucusu bu mekanizmayla kurulur:
+
+- Klibe isteğe bağlı `placeholder: { label, suggestedDuration }` alanı eklenir. Kartta "Replace media" ve çizilmiş
+  bir küçük resim gösterilir.
+- Persist sürümü v10 kalır (isteğe bağlı alan); fikstür ve göç testi eklenir.
+- Şablon tanımı sürümlü bir JSON olarak tutulur (V3.0 §10 "preset ve template engine"). Bundled örnek video yoktur.
+
+### 5.5 Format matrisi (ilk sürüm; Edge / Chrome'da test edilerek yayınlanır)
+
+| | Giriş | Çıkış |
+|---|---|---|
+| Video | MP4 (H.264 / AAC) ✓ test edildi · WebM (VP8 / VP9, Opus) — kabul ediliyor, test eklenecek · MOV / MKV / AVI / HEVC — **söz verilmez**, açıklanır | MP4 H.264 + AAC ✓ · WebM, GIF → 2B |
+| Ses | Videodaki ses ✓ · MP3 / WAV / M4A dosyaları → tarayıcının çözebildiği ölçüde, test edilecek | WAV, M4A (AAC) → 2B |
+| Görsel | PNG, JPEG, WebP, GIF (ilk kare) — test edilecek · HEIC desteklenmez, açıklanır | PNG, JPEG, WebP |
+| PDF | 2C | Sayfa görseli (PNG), MP4 |
+
+Desteklenmeyen bir format gizlenmez: araç sayfasında "This file type isn't supported yet" mesajı ve desteklenen
+listesi gösterilir.
+
+---
+
+## 6. Faz 1A — teslimatlar, öncelik ve kabul testleri
+
+| # | Teslimat | Öncelik | Zorluk | Kabul testi |
 |---|---|---|---|---|
-| **F1-0** Tasarım temeli | Ortak bileşenler: `Tabs` (segmented), `Card`, `Chip`, `SearchField`, `Popover` menü; `ui.tsx` ve mevcut desenlerle (RowAction, dialog çerçevesi). Ekran görüntüsü tabanlı görsel kontrol betiği (smoke'un yardımcısı) | Bileşen birim testleri yok (DOM yok); smoke ekran görüntüleri | Küçük | Düşük |
-| **F1-1** Mod altyapısı | `store/ui.ts`: mod tercihi (localStorage ayrı anahtar), `useFeature(key)` kapısı, mod seçici, Ctrl+1/2/3, "Advanced" satırı bileşeni. Arayüz henüz değişmez; Creator = bugünkü görünüm | Birim: tercih okuma / yazma, özellik matrisi. Smoke: mod değişince veri aynı | Küçük | Düşük |
-| **F1-2** Bağlama duyarlı Inspector | Inspector'ı Project / Clip / Transition / Effect / Overlay panellerine ve sekmelere böl; `focusInspector` → sekme; mod kapıları; Easy'deki "Advanced" satırları | Smoke: her seçim türünde doğru panel; In/Out iki yönlü bağ; mevcut testid'ler korunur | Orta-büyük | Orta: en çok kullanılan panel. Mantık taşınmaz, yalnızca yerleşim değişir |
-| **F1-3** Araç çubuğu ve menüler | Bağlama duyarlı araç çubuğu, 4 + More çift tık menüsü, Easy'de boş izlerin gizlenmesi (içerikliler her zaman görünür) | Smoke: Split / Delete / Download Last Frame yolları, kısayollar | Orta | Düşük-orta |
-| **F1-4** Home ve kategoriler | Home ekranı, kategori kartları (SVG çizimler), son projeler (Paket 3 kütüphanesi), ilk açılış mod sorusu, isteğe bağlı `category` alanı + fikstür, rehber kartı | Birim: kategori → başlangıç ayarı, eksik alan = blank. Smoke: kategoriden proje, son projeden açma, Projects işlevleri Home'da | Orta | Orta: CLAUDE.md §5.1 açılış kuralı değişir (Karar 1) |
-| **F1-5** Library — efektler | Arama, kategori çipleri, favoriler / son kullanılanlar (tarayıcı tercihi), seçili klibin karesiyle statik kart + tek canlı kart, WebGL efektleri paylaşılan sahnede | Birim: kare önbelleği anahtarı, filtre / arama. Smoke: kart önizlemesi veriyi değiştirmez, uygulama tek undo adımı, aynı anda tek WebGL bağlamı | Orta-büyük | Orta: performans; ölçüm M-3 ile birlikte (bellek) |
-| **F1-6** Library — geçişler, başlıklar, seçim stilleri | Geçiş kartları (iki komşu kare), birleşim noktasına sürükle bırak, başlık stilleri (overlay'e yazı animasyonu: Karar 5), Choice styles kartları | Birim: overlay animasyonu `fxFrame` gibi saf ve deterministik; export aynı kareyi üretir. Smoke: export kare sayısı ve konsol | Büyük | Orta-yüksek: overlay animasyonu export'a da girmeli (render motoru değişmez, yalnızca overlay çizimi genişler) |
-| **F1-7** Cila ve doğrulama | Odak sırası, klavye, reduced motion, boş durum metinleri, ui-consistency doğrulaması, gerçek medyayla ölçüm (M-2: reklam, sinematik, kişisel örnekler) | Tam smoke + yeni senaryolar, ekran görüntüsü karşılaştırması | Küçük-orta | Düşük |
+| 1A-0 | Temel bileşenler: Tabs, Card, Chip, SearchField, Popover menu, Badge; tercih store'u (mod, favoriler, son kullanılanlar; localStorage ayrı anahtar) | P0 | S | Birim: tercih okuma / yazma; smoke 15/15 değişmez |
+| 1A-1 | **Home + My Projects** (Projects penceresinin işlevleri), arama, New Project, Create kartları, ilk açılış kuralı | P0 | M | Smoke: ilk açılışta Home; son proje açılır; rename / duplicate / delete / recovery / dosya işlemleri Home'dan çalışır; eski proje içe aktarma testi geçer |
+| 1A-2 | Workspace'ler (Video / Interactive) + Story Flow görünürlük kuralı | P0 | S | Smoke: seçimi olan proje her workspace'te Story Flow'u gösterir; seçimsiz Video projesinde sekme yok |
+| 1A-3 | **Bağlama duyarlı Inspector**: sekmeler, Basic / Advanced, `focusInspector` → sekme | P0 | M–L | Smoke: her seçim türünde doğru panel; In/Out ↔ tutamak iki yönlü bağ; mevcut testid'ler |
+| 1A-4 | Bağlama duyarlı araç çubuğu, 4 + More menü | P1 | M | Smoke: Split / Delete / Download Last Frame / kısayollar |
+| 1A-5 | **Sol ray** + kütüphane panelleri (mevcut özelliklerin yeni yerleri: Effects, Color presetleri, Text = overlay ekleme, Interactive = Choice styles + Studio); henüz içeriği olmayan kategoriler ne geleceğini açıklar | P1 | M | Smoke: her ray öğesi doğru paneli açar; aktif simgeye tıklamak paneli kapatır; preview büyür |
+| 1A-6 | **Modlar**: Easy sahne kartları, Creator, Professional; "Advanced" satırı | P1 | M–L | Birim: özellik matrisi. Smoke: Easy'de sırala / sil / export; mod değişince veri baytı baytına aynı |
+| 1A-7 | **Templates v1**: yer tutucu klipler, Replace media, 6 başlangıç şablonu (Personal, Commercial, Cinema, Social 9:16, Education & Interactive, Blank), Use Template | P1 | M | Birim: yer tutucu göçü / fikstür. Smoke: şablon → 2 yer tutucuyu değiştir → Preview → export kare sayısı |
+| 1A-8 | Efekt kartlarında gerçek animasyon: seçili klibin karesi; aynı anda tek canlı kart; geçici önizleme | P2 | M | Smoke: hover veriyi değiştirmez; tek WebGL bağlamı; reduced motion'da statik kare |
 
-Sıra: F1-0 → F1-1 → F1-2 → F1-3 → F1-4 → F1-5 → F1-6 → F1-7. Home (F1-4) bağımsızdır ve istenirse öne alınabilir.
+Sıra: 1A-0 → 1A-1 → 1A-2 → 1A-3 → 1A-4 → 1A-5 → 1A-6 → 1A-7 → 1A-8.
 
-Ortak koruma kuralları:
-- Persist v10 değişmez. Yeni alanlar isteğe bağlıdır ve fikstür testiyle eklenir.
-- Mevcut `data-testid`'ler korunur; smoke testinin 15 senaryosu her pakette geçmelidir.
-- Undo / redo kapsamı değişmez; Library'den uygulama ve stil değişikliği tek adımdır.
-- Preview ve Export kodu değişmez (yalnızca F1-6'daki overlay animasyonu, onay alınırsa, monitör ve export'ta aynı saf
-  fonksiyonla çizilir).
+## 7. Faz 1B — teslimatlar, öncelik ve kabul testleri
+
+| # | Teslimat | Öncelik | Zorluk | Kabul testi |
+|---|---|---|---|---|
+| 1B-0 | İşlem servisi (`lib/jobs`), araç merkezi ve 4 adımlı araç sayfası kabuğu, ilerleme / iptal / hata, Open in Editor, format matrisi sayfası | P0 | M | Smoke: sahte bir iş iptal edilir, bellek bırakılır; Open in Editor yeni proje açar ve reload'da medya geri gelir |
+| 1B-1 | Trim, Split, Merge, Change Speed, Convert to MP4, Story Merge | P0 | S–M | Smoke: üretilen klip test medyasında süre ±1 kare, çözünürlük, ses var / yok, orijinal Blob değişmedi |
+| 1B-2 | Image Resize / Crop / Rotate / Compress / Convert + Video Frame to Image | P1 | S | Smoke: çıktı boyutu ve formatı (PNG / JPEG / WebP imzası) |
+| 1B-3 | Export seçenekleri (`size`, `videoBitrate`, `fps`, `audio`) → Remove Audio, Compress, Resize | P1 (§5.2 onayıyla) | S–M | Referans export bugünküyle aynı (kare sayısı, boyut, codec); yeni seçeneklerde boyut / süre doğru |
+| 1B-4 | `transform` → Crop, Rotate / Flip (editörde de kullanılabilir) | P2 (onayla) | M | Preview ↔ export referans kare karşılaştırması (T-8 ile) |
 
 ---
 
-## 6. Owner kararı gereken konular
+## 8. Faz 2A–2C keşif planı (geliştirme değil)
 
-1. **Açılış:** CLAUDE.md §5.1 "Editor'de boş durumla açılır" der.
-   **Öneri:** ilk açılışta ve proje yokken Home açılsın; aksi halde son proje doğrudan açılsın ve Home logo / düğmeyle
-   açılsın. Alternatif: her açılışta Home.
-2. **Varsayılan mod:** **Öneri:** Creator (bugünkü özellik seti), ilk açılışta seçim sorulur. Alternatif: Easy.
-3. **Easy modda panel genişlikleri:** §4 260 / 300 px panelleri sabit tutar. **Öneri:** genişlikler her modda aynı
-   kalsın, yalnızca içerik azalsın.
-4. **Kategori listesi:** önerilen 6 kategori + Blank uygun mu? (Product ad, Cinematic story, Personal & vlog, Social
-   vertical, Learning & quiz, Interactive adventure.)
-5. **Overlay yazı animasyonu (F1-6):** Titles kütüphanesinin anlamlı olması için başlık overlay'lerine yazı animasyonu
-   gerekir. Bu yeni bir özellik ve export'u da etkiler. Faz 1'e alınsın mı, yoksa Titles yalnızca statik stillerle mi
-   başlasın?
-6. **Kategori görselleri:** satır içi SVG soyut çizimler (öneri) mi, yoksa owner'ın sağlayacağı özgün görseller mi?
-   Stok görsel kullanılmayacak.
-7. **Projects penceresi:** işlevleri Home'a taşınınca pencere kaldırılsın mı (öneri), yoksa hızlı erişim için kalsın mı?
+### 8.1 2A — özgün motion ve efekt kütüphanesi
 
-Onaydan sonra F1-0 ile başlanır. İstenirse geliştirmeden önce ana ekranların (Home, Inspector sekmeleri, Library)
-tıklanabilir statik tasarımları hazırlanabilir; bunlar mevcut uygulamayı değiştirmeden ayrı bir dosyada yapılır.
+- Hedef yaklaşık 30 parça (V3.0 §7):
+  - 12 metin animasyonu: 13 mevcut seçim animasyonundan seçilir ve overlay'lere taşınır.
+  - 6 hareket: Zoom In ve Shake var; Pop, Bounce, Slide, Pan eklenir.
+  - 6 geçiş: 5 var + 1.
+  - 6 sinematik görünüm: renk + grain + vignette + ışık birleşimleri.
+- Keşif işleri:
+  - Overlay metin animasyonlarının **canvas export'ta aynı kareyi** üretmesi. Bugün yalnızca DOM'da (seçim
+    düğmeleri) çiziliyor; export için canvas karşılığı gerekiyor.
+  - Efekt paketi meta şeması: sürüm, parametre şeması, katman türü, giriş / çıkış, render altyapısı, lisans.
+  - Tarz paketleri (Luxury, Vintage, Cyberpunk, Documentary, Romantic, Dynamic): Apply to clip / selected scenes /
+    project, parça parça seçim, elle yapılan ayarı ezmeme.
+  - **Ses izi modeli** (müzik, ses kaydı): A2 izi, `getUserMedia` + `MediaRecorder` ile kayıt.
+- Çıkış ölçütü: her efekt için preview ↔ export referans karesi testi.
+
+### 8.2 2B — ek medya araçları
+
+Keşif konuları: WebM çıktı (muxer bağımlılığı mı, `MediaRecorder` mı), GIF kodlayıcı, ses araçları, giriş format
+matrisinin test medyasıyla doldurulması, büyük dosyada bellek davranışı.
+
+### 8.3 2C — PDF sunum pilotu (ayrı küçük prototip)
+
+- **Fotoğraf / görsel sahne modeli** gerekir: klip türü `image`, süre, pan / zoom. Bu persist v11 demektir ve
+  fikstür + göç testi ister. Fotoğraf desteği Personal ve Commercial şablonları için de gerektiğinden, 2C'den önce
+  ayrı bir paket olarak önerilir.
+- **PDF render kütüphanesi:** tarayıcıda PDF sayfasını görsele çevirmenin gerçekçi yolu `pdf.js` (Mozilla,
+  **Apache-2.0**). Çalışma zamanı bağımlılığı olacağı için §3 lisans politikasının dışında kalıyor ve **owner
+  kararı gerektiriyor**. Seçenek karşılaştırması:
+
+  | Seçenek | Lisans | Değerlendirme |
+  |---|---|---|
+  | pdf.js | Apache-2.0 | Olgun ve yaygın; NOTICE ile dağıtılabilir; lazy chunk |
+  | MuPDF (WASM) | AGPL | Yasak |
+  | PDFium (WASM) | BSD / Apache | Derleme ve boyut maliyeti yüksek |
+  | Kendi render'ımız | — | Gerçekçi değil |
+
+- **Güvenlik:**
+  - PDF içi JavaScript ve form betikleri çalıştırılmaz; `pdf.js`'in font işleme yolunda `isEvalSupported`
+    kapatılır.
+  - Kütüphanenin güncel sürümü kullanılır; `pdf.js`'te 2024'te düzeltilmiş bir kod çalıştırma açığı vardı.
+  - Sayfa ve boyut sınırı uygulanır; render bir Worker'da yapılır.
+- **Prototip kabulü:** 3 örnek PDF (metin, görsel ağırlıklı, büyük) için sayfa sadakati, render süresi ve bellek;
+  10 sayfalık sunumdan MP4 (sahne süreleri doğru).
+
+---
+
+## 9. Kalan Faz 0 ölçümleri
+
+| Ölçüm | Plan | İhtiyaç |
+|---|---|---|
+| M-2 gerçek medya | Reklam, sinematik ve kişisel örneklerle import, oynatma (düşen kare), scrub, 30 s ve 2 dk export süresi | Owner'dan örnek dosyalar |
+| M-3 bellek | Smoke'a ek: `--js-flags=--expose-gc` ile 3 ardışık export sonrası heap; büyüme eşiği | — |
+| T-8 preview ↔ export | Aynı zamanlardaki 5 referans kare: monitör hesabı ve export dosyasından çözülen kare; piksel farkı (PSNR) eşiği | — |
+
+M-3 ve T-8, 1A-0 ile birlikte yapılabilir; 1B-3 ve 1B-4'ün kabulü bunlara dayanıyor.
+
+---
+
+## 10. Korunan çekirdek ve regresyon kuralları
+
+- Timeline, preview / export, Story Flow, Choice Design, medya bağlantıları, proje listesi, kurtarma, eski proje
+  uyumluluğu ve testler korunur (V3.0 §12).
+- Persist v10 Faz 1 boyunca değişmez. Yalnızca isteğe bağlı alanlar eklenir (`category`, `placeholder`). Fotoğraf
+  sahnesi (v11) ayrı onayla.
+- Mevcut 75 birim testi ve 15 smoke senaryosu her teslimatta geçer. Yeni akışların her biri ayrı test edilir
+  (V3.0 §12).
+- Faz 1'de yeni çalışma zamanı bağımlılığı yoktur. `pdf.js` ya da bir WebM muxer ancak owner kararıyla, 2B / 2C'de
+  gelir.
+- AI çağrısı, bulut hizmeti, ödeme ve deploy yoktur.
+- Her teslimat ayrı dalda yapılır, ayrı onaylanır ve onaysız commit yapılmaz.
+
+---
+
+## 11. Owner kararları — onaylandı (23 Aralık 2026)
+
+Owner 11 kararı önerilen yönde onayladı. Karar 6'da öneri olarak ilk sürüm yalnızca yer tutuculu şablonlarla başlar;
+owner özgün örnek medya sağlarsa oynatılabilir örnek ve örnek çıktı eklenir. Ek talep: üretim arayüzünden önce Home,
+Quick Tools, Video Editor, Presentation Studio, Inspector ve Library için tıklanabilir görsel prototip; Home'da son
+projeye dönüş, editörde hızlı proje erişimi.
+
+
+1. **Açılış ekranı.** CLAUDE.md §5.1 "Editor'de boş durumla açılır" diyor. Öneri: ilk açılışta ve proje yokken
+   Home, aksi halde son proje.
+2. **Sol ray yerleşimi.** CLAUDE.md §4 sol paneli 260 px olarak sabitliyor. Öneri: 56 px ray + kapatılabilen
+   260 px panel. CLAUDE.md §4 buna göre güncellenir.
+3. **Ürün adı ve kapsam.** Arayüzde "Creative Studio" adı ve fotoğraf / PDF / ses kapsamı CLAUDE.md'ye işlensin mi?
+   Bugün CLAUDE.md ürünü yalnızca `.mp4` / `.webm` video editörü olarak tanımlıyor.
+4. **Export ekleri (§5.2).** İsteğe bağlı boyut, bit hızı, fps, ses kapama ve kopya `transform`u. Kare çizimi
+   değişmiyor, ama Faz 0'da konan "render motorunu değiştirme" kuralının bu ekleri kapsamadığı açıkça onaylanmalı.
+5. **Faz 1B araç listesi.** Öneri: Trim, Split, Merge, Speed, Convert to MP4, Story Merge, görsel araçları,
+   Frame to Image (P0 / P1); Compress, Resize, Remove Audio, Crop, Rotate karar 4'e bağlı.
+6. **Şablon örnek medyası.** Oynatılabilir örnek ve örnek çıktı için lisanslı medya gerekiyor. Seçenekler: owner'ın
+   sağladığı özgün medya · uygulamanın kendi ürettiği soyut hareketli örnekler · ilk sürümde yalnızca yer tutuculu
+   şablon.
+7. **Fotoğraf sahnesi (persist v11).** Personal / Commercial şablonları ve 2C için gerekli. 1A sonrasında ayrı paket
+   olarak planlansın mı?
+8. **Free / Pro rozetleri.** Ödeme altyapısı yokken öneri: rozet bileşeni hazır olsun ama gösterilmesin; fiyat
+   kararıyla açılsın.
+9. **Varsayılan mod.** Öneri: Creator, ilk açılışta seçim sorulsun.
+10. **PDF kütüphanesi (2C keşfi).** `pdf.js` (Apache-2.0) için yalnızca prototip dalında deneme izni.
+11. **Belge temizliği.** `docs/` içindeki V2.0 belgesi silinmiş; V3.0 henüz git'te değil. Bu iki değişiklik bir
+    sonraki onaylı commit'e alınsın mı?
+
+Onaydan sonra 1A-0 ile başlanır. İstenirse geliştirmeden önce Home, Quick Tools araç sayfası ve workspace için
+tıklanabilir statik tasarımlar ayrı bir dosyada hazırlanabilir.
