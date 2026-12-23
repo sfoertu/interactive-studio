@@ -232,7 +232,21 @@ Owner kararları: yerel git (uzak depo daha sonra, özel); `d3-ease` için sın�
 | Doğrulama | Her adımdan sonra typecheck ✓, build ✓, tarayıcı smoke testi **7/7**: boş durum, import, Story Flow düğüm + bağlantı, Choice Design Studio (7 kategori), dallanan Preview'da seçim, 1080p export (301 kare, H.264 + AAC), temiz konsol | — |
 | Üretim lisans ağacı | 21 MIT, 9 ISC, 1 BSD-3 (istisna) | — |
 
-Push, uzak depo oluşturma ve deploy yapılmadı. `faz0/paket-1` dalı `main`'e owner onayıyla birleştirilecek.
+Push, uzak depo oluşturma ve deploy yapılmadı. `faz0/paket-1` owner onayıyla `main`'e birleştirildi (23 Aralık 2026).
+
+## 3b. Durum — Paket 2 tamamlandı (23 Aralık 2026)
+
+| Görev | Sonuç |
+|---|---|
+| Birleştirme | `faz0/paket-1` → `main` (fast-forward). Paket 2 `faz0/paket-2` dalında |
+| T-1 | Vitest 5.1.2 (MIT) yalnızca geliştirme bağımlılığı, sürüm sabit. Yeni gelen 16 geliştirme paketi: 15 MIT, 1 Apache-2.0 (`expect-type`, TypeScript gibi dağıtılmayan araç). **Üretim ağacı değişmedi** (31 paket) |
+| T-2…T-5, T-7 | 5 dosyada **61 birim testi**, Node'da ≈ 0,4 s: `sequence.ts` (layout, kare, geçiş stilleri, wipe matematiği, split ve sınırlar), store kuralları (ripple, kopya başına trim, crossfade kırpma, en fazla iki klibin üst üste binmesi, hız, fade, split, efektler), persist göçü (v1, v3, v6, v8, v10 fikstürleri + `localStorage`'dan gerçek yükleme), `fxFrame` determinizmi, undo/redo (jest, tasarım ve metin, silinmiş medyanın geri gelmemesi), interaktif yönlendirme (oynatılabilir seçimler, Cut varsayılanı, sahne ve proje tasarımı) |
+| Test kalitesi | Koddaki iki kural geçici olarak bozulunca 4 test kırmızıya döndü; kod geri alındı |
+| T-6 | `scripts/smoke.mjs` (paketsiz, geçici profil): **8/8** — boş durum, import, Story Flow, Choice Design Studio, dallanan Preview, 1080p export, yenileme sonrası kurtarma, temiz konsol |
+| L-4 | `scripts/check-licenses.mjs`: geçiyor (21 MIT, 9 ISC, 1 onaylı BSD-3). Bildirim silinince hata veriyor (negatif kontrol) |
+| Build | typecheck ✓ (test dosyaları dahil), build ✓ |
+
+Henüz kapsanmayanlar (sonraki paketler): asenkron depolama ve çoklu proje (Paket 3 bu testlerin üstüne kurulacak), önizleme ↔ export referans kare karşılaştırması (T-8, Faz 1), gerçek medyayla ölçüm (M-2), export sonrası bellek (M-3).
 
 ## 4. Owner'dan beklenenler
 

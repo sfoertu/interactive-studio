@@ -8,7 +8,14 @@ full-screen interactive viewer overlay.
 
 - `npm run dev` — start the Vite dev server
 - `npm run build` — type-check (`tsc`) and produce a production bundle; must finish with zero errors
-- `npm run typecheck` — type-check only
+- `npm run typecheck` — type-check only (also type-checks the `*.test.ts` files)
+- `npm test` — Vitest unit tests in Node (`src/**/*.test.ts`: timeline maths, store rules, persist migrations with
+  legacy fixtures in `src/test/legacyProjects.ts`, `fxFrame`, undo / redo, interactive routing). Any new persist
+  version needs a new fixture and migration test.
+- `npm run test:smoke [-- <url>]` — dependency-free browser smoke test (`scripts/smoke.mjs`, headless Edge / Chrome over
+  the DevTools protocol, throwaway profile) against a running `npm run dev`: empty state, import, Story Flow, Choice
+  Design Studio, branching Preview, 1080p export, reload recovery, clean console
+- `npm run licenses` — fails if the shipped dependency tree has anything but MIT / ISC or an approved exception with its notice
 
 ## 1. Reference images rule
 
