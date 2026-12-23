@@ -2,9 +2,12 @@
 // built-in WebSocket + fetch) against a running Vite dev server, in a throwaway profile, so it never
 // touches your own project data.
 //
-// Checks: empty state · import of two generated clips · Story Flow nodes + choice edge · Choice Design
-// Studio · branching Preview shows the choice · 1080p MP4 export · project + media survive a reload ·
-// clean console.
+// Checks: a pre-library (localStorage) project is imported and its key left byte-for-byte · empty state ·
+// import of two generated clips · Story Flow nodes + choice edge · Choice Design Studio · branching Preview
+// shows the choice · 1080p MP4 export · project + media survive a reload (autosave) · Projects dialog ·
+// duplicate / rename / open keep media links · recovery point restore · save-to-file view says videos are not
+// included + project file round trip · a newer-version project is refused untouched · a second tab is
+// read-only and can't overwrite · clean console.
 //
 // Usage:  npm run dev   (in another terminal)
 //         npm run test:smoke [-- http://localhost:5173/]
@@ -63,13 +66,39 @@ ws.onmessage = (m) => { const msg = JSON.parse(m.data);
   if (msg.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(msg.params.type)) logs.push(msg.params.type + ' ' + msg.params.args.map((a) => a.value ?? a.description ?? '').join(' ').slice(0, 300)); };
 const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 const results = [];
-const check = async (label, fn, ...a) => {
-  const res = await send('Runtime.evaluate', { expression: `(${fn})(...${JSON.stringify(a)})`, awaitPromise: true, returnByValue: true, timeout: 600000 });
-  const out = res.result?.exceptionDetails ? { pass: false, error: res.result.exceptionDetails.exception?.description?.slice(0, 400) } : res.result.result.value;
-  results.push({ label, ...out }); console.log((out.pass ? 'PASS ' : 'FAIL ') + label + ' ' + JSON.stringify(out));
+const evaluate = async (sendFn, fn, a) => {
+  const res = await sendFn('Runtime.evaluate', { expression: `(${fn})(...${JSON.stringify(a)})`, awaitPromise: true, returnByValue: true, timeout: 600000 });
+  return res.result?.exceptionDetails ? { pass: false, error: res.result.exceptionDetails.exception?.description?.slice(0, 400) } : res.result.result.value;
 };
+const record = (label, out) => { results.push({ label, ...out }); console.log((out.pass ? 'PASS ' : 'FAIL ') + label + ' ' + JSON.stringify(out)); };
+const check = async (label, fn, ...a) => record(label, await evaluate(send, fn, a));
 await send('Runtime.enable'); await send('Page.enable');
+
+// A project saved by the pre-library build: written to localStorage on the app's origin before the app runs.
+// A static asset (not index.html), so the app does not start before the old project is in place.
+await send('Page.navigate', { url: new URL('/favicon.svg', url).href }); await sleep(1500);
+const legacyRaw = (await evaluate(send, async () => {
+  const { v8 } = await import('/src/test/legacyProjects.ts');
+  const raw = JSON.stringify({ state: { ...v8(), title: 'Legacy story' }, version: 8 });
+  localStorage.setItem('interactive-studio:project', raw);
+  return raw;
+}, []));
 await send('Page.navigate', { url }); await sleep(3500);
+
+await check('legacy localStorage project imported; key left byte-for-byte', async (raw) => {
+  const { useProject } = await import('/src/store/project.ts');
+  const { useLibrary, listLibrary, listRecoveryPoints, newProject } = await import('/src/store/library.ts');
+  for (let i = 0; i < 100 && !useLibrary.getState().ready; i++) await new Promise((r) => setTimeout(r, 100));
+  const s = useProject.getState(); const lib = useLibrary.getState();
+  const projects = await listLibrary(); const snaps = await listRecoveryPoints();
+  const imported = s.title === 'Legacy story' && s.clips.length === 2 && s.sequence.length === 2 && s.choiceDesign.font === 'inter';
+  const keyUntouched = localStorage.getItem('interactive-studio:project') === raw;
+  const recovery = snaps.some((p) => p.reason === 'Imported from browser storage' && p.payload === raw);
+  const upgradePoint = snaps.some((p) => p.reason.startsWith('Before upgrade'));
+  await newProject();
+  const blank = useProject.getState().clips.length === 0 && (await listLibrary()).length === 2;
+  return { pass: imported && keyUntouched && recovery && upgradePoint && lib.mode === 'idb' && blank && projects.length === 1, imported, keyUntouched, recovery, upgradePoint, mode: lib.mode, blank, title: s.title, clips: s.clips.length, points: snaps.map((p) => p.reason) };
+}, legacyRaw);
 
 await check('empty state', () => {
   const b = [...document.querySelectorAll('button')].filter((x) => /^(Preview|Export)$/.test(x.innerText.trim()));
@@ -155,6 +184,111 @@ await check('reload: project and media come back', async () => {
   const s = useProject.getState(); const online = Object.keys(useMedia.getState().urls).length;
   return { pass: s.clips.length === 2 && s.sequence.length === 2 && s.clips[0].choices.length === 1 && online === 2, clips: s.clips.length, items: s.sequence.length, choices: s.clips[0]?.choices.length, onlineMedia: online };
 });
+
+await check('autosave status and Projects dialog', async () => {
+  const { useLibrary, listLibrary } = await import('/src/store/library.ts');
+  for (let i = 0; i < 30 && useLibrary.getState().saveStatus === 'saving'; i++) await new Promise((r) => setTimeout(r, 100));
+  const status = document.querySelector('[data-testid=save-status]')?.textContent;
+  document.querySelector('[data-testid=projects-button]').click();
+  let rows = 0; for (let i = 0; i < 30 && !(rows = document.querySelectorAll('[data-testid=project-row]').length); i++) await new Promise((r) => setTimeout(r, 100));
+  const current = document.querySelectorAll('[data-testid=project-row][data-current]').length;
+  const recovery = document.querySelectorAll('[data-testid=recovery-row]').length;
+  document.querySelector('[data-testid=save-to-file]').click(); await new Promise((r) => setTimeout(r, 300));
+  const note = document.querySelector('[data-testid=media-not-included]')?.textContent ?? '';
+  const videos = document.querySelectorAll('[data-testid=save-file-videos] li').length;
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await new Promise((r) => setTimeout(r, 400));
+  const closed = !document.querySelector('[data-testid=projects-dialog]');
+  return { pass: status === 'Saved' && rows === (await listLibrary()).length && rows >= 2 && current === 1 && recovery > 0 && note.includes('Video files are not included') && videos === 2 && closed,
+    status, rows, current, recovery, mediaNote: note.slice(0, 40), videos, closed };
+});
+
+await check('duplicate, rename and open keep the edit and media links', async () => {
+  const { useProject } = await import('/src/store/project.ts'); const { useMedia } = await import('/src/store/media.ts');
+  const L = await import('/src/store/library.ts');
+  const original = L.useLibrary.getState().currentId; const before = useProject.getState().title;
+  await L.duplicateProject(original);
+  const copy = (await L.listLibrary()).find((p) => p.title === `${before} (copy)`);
+  await L.renameProject(copy.id, 'Smoke copy');
+  await L.openProject(copy.id);
+  for (let i = 0; i < 50 && Object.keys(useMedia.getState().urls).length < 2; i++) await new Promise((r) => setTimeout(r, 100));
+  const s = useProject.getState();
+  const opened = L.useLibrary.getState().currentId === copy.id && s.title === 'Smoke copy' && s.clips.length === 2 && s.clips[0].choices.length === 1;
+  const online = s.clips.every((c) => !!useMedia.getState().urls[c.id]);
+  await L.renameProject(original, 'Smoke original');
+  await L.openProject(original);
+  const back = useProject.getState().title === 'Smoke original' && useProject.getState().clips.length === 2;
+  return { pass: opened && online && back, opened, online, back };
+});
+
+await check('recovery point restores an earlier version', async () => {
+  const { useProject } = await import('/src/store/project.ts'); const L = await import('/src/store/library.ts');
+  const { flushSave } = await import('/src/lib/projectStorage.ts');
+  const id = L.useLibrary.getState().currentId;
+  useProject.getState().setTitle('Changed by mistake'); await flushSave();
+  const snap = (await L.listRecoveryPoints()).find((p) => p.projectId === id && JSON.parse(p.payload).state.title !== 'Changed by mistake');
+  await L.restoreRecoveryPoint(snap.id);
+  const restored = useProject.getState().title === snap.title && L.useLibrary.getState().currentId === id;
+  const kept = (await L.listRecoveryPoints()).some((p) => p.projectId === id && p.reason === 'Before restoring' && JSON.parse(p.payload).state.title === 'Changed by mistake');
+  return { pass: restored && kept, restoredTitle: useProject.getState().title, keptChangedVersion: kept };
+});
+
+await check('project file: no video data, opens as a new project', async () => {
+  const { useProject, partializeProject } = await import('/src/store/project.ts'); const { useMedia } = await import('/src/store/media.ts');
+  const { buildProjectFile } = await import('/src/lib/projectFormat.ts'); const L = await import('/src/store/library.ts');
+  const text = buildProjectFile(partializeProject(useProject.getState()), 10);
+  const file = JSON.parse(text);
+  const clean = file.mediaIncluded === false && file.media.length === 2 && !text.includes('blob:') && text.length < 200000;
+  const count = (await L.listLibrary()).length; const original = L.useLibrary.getState().currentId;
+  await L.openProjectFromFile(new File([text], 'smoke.isproj.json', { type: 'application/json' }));
+  const s = useProject.getState();
+  const opened = L.useLibrary.getState().currentId !== original && (await L.listLibrary()).length === count + 1 && s.clips.length === 2 && s.sequence.length === 2;
+  const bad = await (async () => { const before = L.useLibrary.getState().currentId; await L.openProjectFromFile(new File([JSON.stringify({ ...file, schemaVersion: 99 })], 'x.json'));
+    return L.useLibrary.getState().currentId === before && /newer version/.test(useMedia.getState().notice?.text ?? ''); })();
+  return { pass: clean && opened && bad, clean, bytes: text.length, opened, newerFileRefused: bad };
+});
+
+await check('a newer-version project is refused and left untouched', async () => {
+  const { useProject } = await import('/src/store/project.ts'); const L = await import('/src/store/library.ts');
+  const { putProject, getProject } = await import('/src/lib/projectDb.ts'); const { flushSave } = await import('/src/lib/projectStorage.ts');
+  const payload = JSON.stringify({ state: { title: 'From a newer build', clips: [], sequence: [], futureOnly: { x: 1 } }, version: 99 });
+  await putProject({ id: 'smoke-newer', title: 'From a newer build', createdAt: 1, updatedAt: 1, version: 99, clipIds: [], clipCount: 0, thumbnail: '', duration: 0, payload });
+  const back = L.useLibrary.getState().currentId;
+  await L.openProject('smoke-newer');
+  const lib = L.useLibrary.getState();
+  useProject.getState().setTitle('Overwrite attempt'); await flushSave(); await new Promise((r) => setTimeout(r, 600)); await flushSave();
+  const untouched = (await getProject('smoke-newer')).payload === payload;
+  const banner = document.querySelector('[data-testid=read-only-banner]')?.dataset.reason;
+  await L.openProject(back);
+  return { pass: lib.readOnly && lib.readOnlyReason === 'newer' && untouched && banner === 'newer' && !L.useLibrary.getState().readOnly, readOnly: lib.readOnly, reason: lib.readOnlyReason, untouched, banner };
+});
+
+// A second tab on the same project: must open read-only and must not overwrite the first tab's saves.
+{
+  const tab = await (await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' })).json();
+  const ws2 = new WebSocket(tab.webSocketDebuggerUrl); await new Promise((r) => (ws2.onopen = r));
+  let id2 = 0; const pending2 = new Map();
+  ws2.onmessage = (m) => { const msg = JSON.parse(m.data); if (msg.id && pending2.has(msg.id)) { pending2.get(msg.id)(msg); pending2.delete(msg.id); }
+    if (msg.method === 'Runtime.exceptionThrown') logs.push('EXC(tab 2) ' + (msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text).slice(0, 300)); };
+  const send2 = (method, params = {}) => new Promise((r) => { const i = ++id2; pending2.set(i, r); ws2.send(JSON.stringify({ id: i, method, params })); });
+  await send2('Runtime.enable'); await sleep(4000);
+  const firstId = (await evaluate(send, async () => (await import('/src/store/library.ts')).useLibrary.getState().currentId, []));
+  const second = await evaluate(send2, async () => {
+    const L = await import('/src/store/library.ts'); const { useProject } = await import('/src/store/project.ts');
+    for (let i = 0; i < 50 && !L.useLibrary.getState().ready; i++) await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 500));
+    const lib = L.useLibrary.getState(); const banner = document.querySelector('[data-testid=read-only-banner]')?.dataset.reason;
+    const status = document.querySelector('[data-testid=save-status]')?.textContent;
+    useProject.getState().setTitle('Written by tab 2'); await new Promise((r) => setTimeout(r, 800));
+    return { currentId: lib.currentId, readOnly: lib.readOnly, reason: lib.readOnlyReason, banner, status };
+  }, []);
+  const stored = await evaluate(send, async (id) => {
+    const { getProject } = await import('/src/lib/projectDb.ts'); const { useProject } = await import('/src/store/project.ts');
+    const { flushSave } = await import('/src/lib/projectStorage.ts'); await flushSave();
+    return { title: (await getProject(id)).title, live: useProject.getState().title };
+  }, [firstId]);
+  record('second tab is read-only and cannot overwrite', { pass: second.currentId === firstId && second.readOnly && second.reason === 'other-tab' && second.banner === 'other-tab' && second.status === 'Read-only' && stored.title === stored.live && stored.title !== 'Written by tab 2', ...second, storedTitle: stored.title });
+  ws2.close(); await fetch(`http://127.0.0.1:${port}/json/close/${tab.id}`).catch(() => {});
+}
 
 const errs = logs.filter((l) => !/DevTools|Download the React DevTools/.test(l));
 results.push({ label: 'console clean', pass: errs.length === 0 }); console.log((errs.length ? 'FAIL' : 'PASS') + ' console clean ' + JSON.stringify(errs.slice(0, 10)));
