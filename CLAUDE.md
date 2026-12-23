@@ -11,10 +11,12 @@ full-screen interactive viewer overlay.
 - `npm run typecheck` — type-check only (also type-checks the `*.test.ts` files)
 - `npm test` — Vitest unit tests in Node (`src/**/*.test.ts`: timeline maths, store rules, persist migrations with
   legacy fixtures in `src/test/legacyProjects.ts`, `fxFrame`, undo / redo, interactive routing). Any new persist
-  version needs a new fixture and migration test.
+  version needs a new fixture and migration test. On Windows run it from `C:\…` (PowerShell); a lower-case `c:` working
+  directory (Git Bash `/c/…`) makes Vitest load twice and fail with “failed to find the current suite”.
 - `npm run test:smoke [-- <url>]` — dependency-free browser smoke test (`scripts/smoke.mjs`, headless Edge / Chrome over
   the DevTools protocol, throwaway profile) against a running `npm run dev`: empty state, import, Story Flow, Choice
-  Design Studio, branching Preview, 1080p export, reload recovery, clean console
+  Design Studio, branching Preview, 1080p export, reload recovery, legacy import, Projects dialog, duplicate / rename /
+  open, recovery restore, project file, newer-version refusal, second tab read-only, clean console
 - `npm run licenses` — fails if the shipped dependency tree has anything but MIT / ISC or an approved exception with its notice
 
 ## 1. Reference images rule
@@ -51,6 +53,13 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
   dependency of `@xyflow/react` (`@xyflow/system` → `d3-zoom` → `d3-transition` → `d3-ease`) that Story Flow needs; its
   copyright notice and licence text are reproduced in `THIRD_PARTY_NOTICES.md`, which the build ships in `dist/`. Any other
   non-MIT/ISC package — direct or transitive — needs a new owner decision.
+- **Development-only licence exception (owner decision, Faz 0 Paket 3):** `expect-type` (Apache-2.0), pulled in by the
+  `vitest` dev dependency, is allowed **only** in the development environment (unit tests). It is never imported by
+  `src/` app code, never bundled into `dist/` and never shipped; `npm run licenses` checks the production tree
+  (`--omit=dev`), which must stay MIT / ISC + the d3-ease exception. A runtime use of an Apache-2.0 package still needs a
+  new owner decision. (Recorded for the owner, not yet decided: the existing build toolchain also carries dev-only
+  non-MIT/ISC tools — `typescript` and `detect-libc` Apache-2.0, `lightningcss` MPL-2.0, `graceful-fs` BlueOak-1.0.0,
+  `source-map-js` BSD-3-Clause, optional `tslib` 0BSD — none of them ships in `dist/`.)
 
 ## 4. Design system (Apple / Linear / Stripe aesthetic)
 
@@ -221,9 +230,29 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
   stage, overlays) from muted per-item <video>s seeked frame by frame, mixes audio in an OfflineAudioContext with the
   same gains (volume, mute, fades, transition mixes) and encodes with WebCodecs. Known gap: 0.5×/2× audio changes
   pitch in the file (the editor preserves pitch).
-- **Persistence:** all media is processed client-side. Project metadata and settings persist via Zustand in
-  `localStorage`; **never write video files or blob/object URLs to `localStorage`**. The UI clearly shows when
-  local media must be re-linked after a reload.
+- **Persistence:** all media is processed client-side. **Never write video files or blob/object URLs to
+  `localStorage` or to a project record.** The UI clearly shows when local media must be re-linked after a reload.
+- **Project library (Faz 0 Paket 3, `store/library.ts`):** projects live in IndexedDB `interactive-studio-projects` v1
+  (`lib/projectDb.ts`: `projects` — one record per project holding the persist payload string `{ state, version }` plus a
+  summary; `snapshots` — recovery points; `meta` — current project, legacy import time). The zustand `persist` of
+  `useProject` keeps schema v10 and its migrations but writes through `lib/projectStorage.ts` (debounced ~400 ms
+  autosave of the open project; `skipHydration`, loaded by `startLibrary()` in `main.tsx` before the first render).
+  Without IndexedDB it falls back to the old single project in `localStorage`. **Legacy:** the pre-library project in
+  `localStorage` `interactive-studio:project` is imported once as a project (with an "Imported from browser storage"
+  recovery point and, being older, a "Before upgrade" one); the key is never changed or removed. **Newer schema:** a
+  payload / record / project file with a version above `CURRENT_SCHEMA` is never migrated or overwritten — the project
+  opens read-only with a banner (a file is refused with a notice); a payload that fails to load is read-only too.
+  **Multi-tab:** a Web Lock `interactive-studio:project:<id>` per open project; a second tab opens it read-only
+  (Read-only status, banner with Try again / Make a copy) and its storage refuses writes. **Recovery points:** on open,
+  every 5 min when changed, before switching / restoring / deleting / upgrading; newest 20 per project; restoring into the
+  open project keeps a "Before restoring" point, otherwise it opens as "(recovered)". Header: Projects button
+  (`ProjectsDialog`: list with Open / Rename / Duplicate / Delete, recovery points, Open from file…, Save to file…, New
+  project) and the save status (Saved / Saving… / Not saved / Read-only). **Project files** (`.isproj.json`,
+  `lib/projectFormat.ts`): `{ format, formatVersion 1, schemaVersion, mediaIncluded: false, media[], project }` — the
+  edit and settings (logos included as data URLs), **never the video files**; the Save to file view says so and lists
+  the videos. Opening a file creates a new project; missing videos reconnect with Locate files. Duplicates and opened
+  files keep clip ids, so media links / copies are shared: media of a clip is only cleaned up when no project or
+  recovery point uses its id (`restoreLinks(keep)` / `restoreStoredMedia(keep)`, `clipUsedElsewhere`).
 - **Automatic media reconnect** (no user choice; IndexedDB DB `interactive-studio-media` v2, never localStorage, never
   uploaded). Where File System Access exists (Edge / Chrome), Import Clips / drop / Locate file go through
   `showOpenFilePicker` / `getAsFileSystemHandle` and each `FileSystemFileHandle` is stored in `handles` under its clip id —
@@ -260,6 +289,9 @@ imports to `motion/react`), and add no packages a skill suggests unless asked (�
 - `src/lib/commands.ts` — edit commands shared by toolbar, menu and shortcuts (split, delete, undo/redo, overlays, logo loading).
 - `src/lib/sequence.ts` — timeline layout math (speed-aware positions, item under a time, drop boundaries), transition
   styles, fade envelope, effects filter, split checks.
+- `src/store/library.ts` — project library (start-up, open / new / duplicate / rename / delete, recovery points, Web Lock
+  multi-tab, project files); `src/lib/projectStorage.ts` — the persist storage adapter; `src/lib/projectDb.ts` — the
+  projects database; `src/lib/projectFormat.ts` — pure helpers (schema status, summaries, project file build / parse).
 - `src/store/media.ts` — session-only state: object URLs per clip, import progress, notices, preview open flag.
   Never persisted; a clip without a URL is "offline" and must be re-linked.
 - `src/store/player.ts` — editor transport on the sequence time scale (`currentTime`, `playing` intent, `seekId`);

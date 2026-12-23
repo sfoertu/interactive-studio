@@ -248,6 +248,21 @@ Push, uzak depo oluşturma ve deploy yapılmadı. `faz0/paket-1` owner onayıyla
 
 Henüz kapsanmayanlar (sonraki paketler): asenkron depolama ve çoklu proje (Paket 3 bu testlerin üstüne kurulacak), önizleme ↔ export referans kare karşılaştırması (T-8, Faz 1), gerçek medyayla ölçüm (M-2), export sonrası bellek (M-3).
 
+## 3c. Durum — Paket 3 tamamlandı (23 Aralık 2026, `faz0/paket-3`, birleştirme onay bekliyor)
+
+| Görev | Sonuç |
+|---|---|
+| Proje kayıt sistemi | IndexedDB `interactive-studio-projects` v1 (projeler, kurtarma noktaları, meta). Persist şeması v10 ve göçleri aynen kaldı; yalnızca depolama adaptörü değişti |
+| Otomatik kayıt | ~400 ms gecikmeli yazım; üst çubukta Saved / Saving… / Not saved / Read-only; sekme gizlenirken ve kapanırken bekleyen yazım boşaltılır; hata olursa sonraki değişiklikte yeniden denenir |
+| Proje listesi | Projects penceresi: Open, Rename, Duplicate, Delete (silinen projenin kurtarma noktası kalır), New project |
+| Kurtarma noktaları | Açılışta, değişiklik varsa 5 dakikada bir, geçiş / geri yükleme / silme / sürüm yükseltme öncesinde; proje başına en yeni 20 |
+| Çoklu sekme | Proje başına Web Lock; ikinci sekme salt okunur açılır, yazamaz (Try again / Make a copy) |
+| Dosyaya kaydet / aç | `.isproj.json`, `mediaIncluded: false`; Save to file ekranı "Video files are not included" der ve videoları listeler; açılan dosya yeni proje olur, eksik videolar Locate files ile bağlanır |
+| Medya yeniden ilişkilendirme | Proje değişince bağlantı ve kopyalar yeniden açılır; kopyalanan projeler aynı klip kimliklerini paylaşır; medya yalnızca hiçbir proje ya da kurtarma noktası kullanmıyorsa temizlenir (önceden açık proje dışındakiler siliniyordu) |
+| Eski projeler | `localStorage` projesi bir kez içe aktarılır, anahtar bayt bayt korunur, "Imported from browser storage" + "Before upgrade" kurtarma noktaları |
+| Yeni sürüm reddi | Daha yeni şemalı kayıt / dosya göç ettirilmez ve üzerine yazılmaz (salt okunur + uyarı ya da bildirim) |
+| Lisans | Apache-2.0 `expect-type` yalnızca geliştirme ortamı istisnası olarak CLAUDE.md §3'e yazıldı; üretim ağacı değişmedi |
+
 ## 4. Owner'dan beklenenler
 
 1. **Onay 1** paketine izin (`.gitignore`, `git init` + baseline commit, `av-cliper` kaldırma, `mp4-muxer` sabitleme).
