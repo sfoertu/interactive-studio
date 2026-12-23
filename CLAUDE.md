@@ -57,9 +57,14 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
   `vitest` dev dependency, is allowed **only** in the development environment (unit tests). It is never imported by
   `src/` app code, never bundled into `dist/` and never shipped; `npm run licenses` checks the production tree
   (`--omit=dev`), which must stay MIT / ISC + the d3-ease exception. A runtime use of an Apache-2.0 package still needs a
-  new owner decision. (Recorded for the owner, not yet decided: the existing build toolchain also carries dev-only
-  non-MIT/ISC tools — `typescript` and `detect-libc` Apache-2.0, `lightningcss` MPL-2.0, `graceful-fs` BlueOak-1.0.0,
-  `source-map-js` BSD-3-Clause, optional `tslib` 0BSD — none of them ships in `dist/`.)
+  new owner decision.
+- **Development-only build tool licences (owner decision, Faz 0 → Faz 1):** the build / test toolchain may carry these
+  non-MIT/ISC packages **only in the development environment**: `typescript` and its platform binaries
+  (`@typescript/typescript-*`) and `detect-libc` (Apache-2.0), `lightningcss` and its platform binaries (MPL-2.0, the
+  Tailwind / Vite CSS compiler — its output CSS is ours, its source is not shipped), `graceful-fs` (BlueOak-1.0.0),
+  `source-map-js` (BSD-3-Clause), optional `tslib` (0BSD). None of them is imported by `src/` or bundled into
+  `dist/`; `npm run licenses` keeps checking only the production tree (`--omit=dev`). Moving any of them into the
+  production tree, or adding another non-MIT/ISC dev package, needs a new owner decision.
 
 ## 4. Design system (Apple / Linear / Stripe aesthetic)
 

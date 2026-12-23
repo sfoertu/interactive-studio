@@ -248,7 +248,7 @@ Push, uzak depo oluşturma ve deploy yapılmadı. `faz0/paket-1` owner onayıyla
 
 Henüz kapsanmayanlar (sonraki paketler): asenkron depolama ve çoklu proje (Paket 3 bu testlerin üstüne kurulacak), önizleme ↔ export referans kare karşılaştırması (T-8, Faz 1), gerçek medyayla ölçüm (M-2), export sonrası bellek (M-3).
 
-## 3c. Durum — Paket 3 tamamlandı (23 Aralık 2026, `faz0/paket-3`, birleştirme onay bekliyor)
+## 3c. Durum — Paket 3 tamamlandı (23 Aralık 2026, owner onayıyla `main`e birleştirildi)
 
 | Görev | Sonuç |
 |---|---|
@@ -261,7 +261,7 @@ Henüz kapsanmayanlar (sonraki paketler): asenkron depolama ve çoklu proje (Pak
 | Medya yeniden ilişkilendirme | Proje değişince bağlantı ve kopyalar yeniden açılır; kopyalanan projeler aynı klip kimliklerini paylaşır; medya yalnızca hiçbir proje ya da kurtarma noktası kullanmıyorsa temizlenir (önceden açık proje dışındakiler siliniyordu) |
 | Eski projeler | `localStorage` projesi bir kez içe aktarılır, anahtar bayt bayt korunur, "Imported from browser storage" + "Before upgrade" kurtarma noktaları |
 | Yeni sürüm reddi | Daha yeni şemalı kayıt / dosya göç ettirilmez ve üzerine yazılmaz (salt okunur + uyarı ya da bildirim) |
-| Lisans | Apache-2.0 `expect-type` yalnızca geliştirme ortamı istisnası olarak CLAUDE.md §3'e yazıldı; üretim ağacı değişmedi |
+| Lisans | Apache-2.0 `expect-type` ve derleme araçlarındaki diğer geliştirme lisansları (`typescript`, `detect-libc`, `lightningcss`, `graceful-fs`, `source-map-js`, `tslib`) owner onayıyla yalnızca geliştirme ortamı istisnası olarak CLAUDE.md §3'e yazıldı; üretim ağacı değişmedi |
 
 ## 4. Owner'dan beklenenler
 
