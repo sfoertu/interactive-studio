@@ -1,4 +1,4 @@
-import { Film, KeyRound, Link2, Loader2, Trash2, TriangleAlert, Upload, WandSparkles, X } from 'lucide-react';
+import { Film, KeyRound, Link2, Loader2, Lock, Trash2, TriangleAlert, Upload, WandSparkles, X } from 'lucide-react';
 import { EffectsLibrary } from './EffectsLibrary';
 import { useEffect, useRef } from 'react';
 import { ACCEPT_ATTR, importFiles, importWithPicker, locateFiles, locateFilesWithPicker, relinkClip, relinkWithPicker } from '../lib/importer';
@@ -11,6 +11,7 @@ import { useProject, type Clip } from '../store/project';
 import { StartBadge } from './ui';
 import { StorageFailBadge } from './SettingsDialog';
 import { removeStored, useKeep } from '../store/keep';
+import { clipUsedElsewhere, copyReadOnlyProject, retryEditing, useLibrary } from '../store/library';
 
 function Dropzone() {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -43,6 +44,46 @@ function Dropzone() {
         }}
       />
     </>
+  );
+}
+
+/** The open project can't be saved from this tab (open in another tab, saved by a newer version, or unreadable). */
+function ReadOnlyBanner() {
+  const reason = useLibrary((s) => (s.readOnly ? s.readOnlyReason : null));
+  if (!reason) return null;
+  const text =
+    reason === 'other-tab'
+      ? { title: 'Open in another tab', body: 'This project is being edited in another tab, so changes here aren’t saved. Close the other tab and try again, or keep working on a copy.' }
+      : reason === 'newer'
+        ? { title: 'Saved by a newer version', body: 'This project was saved by a newer version of Interactive Studio. It is left untouched; update the app to edit it, or open another project.' }
+        : { title: 'Couldn’t be loaded', body: 'This project couldn’t be read, so it is left untouched. Restore a recovery point from Projects, or open another project.' };
+  const action = 'flex h-7 flex-1 items-center justify-center gap-1.5 rounded-md border border-amber-400/30 text-[12px] font-medium text-amber-200 hover:bg-amber-400/10';
+  return (
+    <div className="rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-3" data-testid="read-only-banner" data-reason={reason}>
+      <div className="flex gap-2">
+        <Lock className="mt-0.5 size-4 shrink-0 text-amber-300" />
+        <div className="min-w-0">
+          <p className="text-[12px] font-semibold text-amber-200">{text.title} · read-only</p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-fg-muted">{text.body}</p>
+        </div>
+      </div>
+      <div className="mt-2.5 flex gap-2">
+        {reason === 'other-tab' ? (
+          <>
+            <button type="button" data-testid="read-only-retry" onClick={() => void retryEditing()} className={action}>
+              Try again
+            </button>
+            <button type="button" data-testid="read-only-copy" onClick={() => void copyReadOnlyProject()} className={action}>
+              Make a copy
+            </button>
+          </>
+        ) : (
+          <button type="button" onClick={() => useMedia.getState().setProjectsOpen(true)} className={action}>
+            Open Projects…
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -226,10 +267,14 @@ function ClipItem({
         type="button"
         onClick={() => {
           if (window.confirm(`Remove "${clip.name}" from the project? Choices that lead to it will be cleared.`)) {
-            removeUrl(clip.id);
             removeClip(clip.id);
-            void removeStored(clip.id, { quiet: true });
-            void forgetHandle(clip.id);
+            // Duplicated projects share clip ids: keep the media while another project (or recovery point) uses it.
+            void clipUsedElsewhere(clip.id).then((shared) => {
+              if (shared) return;
+              removeUrl(clip.id);
+              void removeStored(clip.id, { quiet: true });
+              void forgetHandle(clip.id);
+            });
           }
         }}
         aria-label={`Remove ${clip.name}`}
@@ -301,6 +346,7 @@ export function MediaBin() {
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
         <Dropzone />
         <NoticeBar />
+        <ReadOnlyBanner />
         {accessCount > 0 && <AccessBanner count={accessCount} />}
         {offlineCount > 0 && <RelinkBanner count={offlineCount} />}
         <div className="flex flex-col gap-1">

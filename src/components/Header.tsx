@@ -1,8 +1,9 @@
-import { Pencil, Play, Settings, Share } from 'lucide-react';
+import { FolderOpen, Pencil, Play, Settings, Share } from 'lucide-react';
 import { useState } from 'react';
 import { useMedia } from '../store/media';
 import { useProject, type WorkspaceTab } from '../store/project';
 import { player } from '../store/player';
+import { useLibrary } from '../store/library';
 import { Tooltip } from './ui';
 
 const TABS: { id: WorkspaceTab; label: string }[] = [
@@ -59,6 +60,41 @@ function ProjectTitle() {
   );
 }
 
+const timeOf = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+/** Autosave state of the open project: Saved / Saving… / Not saved / Read-only. */
+function SaveStatus() {
+  const { ready, mode, readOnly, saveStatus, lastSavedAt, saveError } = useLibrary();
+  if (!ready) return null;
+  let text: string;
+  let tip: string;
+  let tone = 'text-fg-subtle';
+  if (readOnly) {
+    text = 'Read-only';
+    tip = 'Changes in this tab aren’t saved';
+    tone = 'text-amber-200';
+  } else if (saveStatus === 'error') {
+    text = 'Not saved';
+    tip = `Couldn’t save: ${saveError ?? 'unknown error'}. Your next change tries again — or use Projects → Save to file.`;
+    tone = 'text-red-300';
+  } else if (saveStatus === 'saving') {
+    text = 'Saving…';
+    tip = 'Saving to this browser';
+  } else {
+    text = 'Saved';
+    tip = lastSavedAt
+      ? `Saved in this browser at ${timeOf(lastSavedAt)}${mode === 'local' ? '' : ' · recovery points in Projects'}`
+      : 'Changes are saved automatically in this browser';
+  }
+  return (
+    <Tooltip label={tip}>
+      <span className={`whitespace-nowrap text-[11px] tabular-nums ${tone}`} data-testid="save-status" data-status={readOnly ? 'read-only' : saveStatus} aria-live="polite">
+        {text}
+      </span>
+    </Tooltip>
+  );
+}
+
 export function Header() {
   const tab = useProject((s) => s.tab);
   const setTab = useProject((s) => s.setTab);
@@ -85,7 +121,19 @@ export function Header() {
           <span className="text-[14px] font-semibold tracking-tight text-fg">Interactive Studio</span>
         </div>
         <span className="h-5 w-px bg-line-strong" aria-hidden />
+        <Tooltip label="Projects · open, save to file, recover">
+          <button
+            type="button"
+            aria-label="Projects"
+            data-testid="projects-button"
+            onClick={() => useMedia.getState().setProjectsOpen(true)}
+            className="flex size-8 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-white/[0.07] hover:text-fg"
+          >
+            <FolderOpen className="size-4" strokeWidth={1.75} />
+          </button>
+        </Tooltip>
         <ProjectTitle />
+        <SaveStatus />
       </div>
 
       <nav className="absolute inset-y-0 left-1/2 flex -translate-x-1/2 items-stretch gap-6" aria-label="Workspace">

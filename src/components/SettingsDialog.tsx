@@ -27,7 +27,7 @@ export function StorageFailBadge({ clip }: { clip: Clip }) {
   );
 }
 
-function RowAction({ label, children, onClick, testId }: { label: string; children: ReactNode; onClick: () => void; testId?: string }) {
+export function RowAction({ label, children, onClick, testId }: { label: string; children: ReactNode; onClick: () => void; testId?: string }) {
   return (
     <button
       type="button"
@@ -191,7 +191,7 @@ export function SettingsDialog() {
                 label="Remove all copies"
                 testId="remove-all-copies"
                 onClick={() => {
-                  if (window.confirm('Remove all copies stored in this browser? Your clips, edit and original files are not affected.')) void removeAllStored();
+                  if (window.confirm('Remove all copies stored in this browser, for every project? Your clips, edits and original files are not affected.')) void removeAllStored();
                 }}
               >
                 Remove all copies
@@ -202,7 +202,7 @@ export function SettingsDialog() {
                 label="Forget all links"
                 testId="forget-all-links"
                 onClick={() => {
-                  if (window.confirm('Forget all file links? Your clips, edit and the files themselves are not affected.')) void forgetAllHandles();
+                  if (window.confirm('Forget all file links, for every project? Your clips, edits and the files themselves are not affected.')) void forgetAllHandles();
                 }}
               >
                 Forget all links

@@ -29,6 +29,9 @@ interface MediaState {
   /** Settings dialog (Manage stored media). */
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
+  /** Projects dialog (project library, recovery points, project files). */
+  projectsOpen: boolean;
+  setProjectsOpen: (open: boolean) => void;
   /** Scene whose choices are open in the Choice Design panel, or null. */
   choiceDesignClipId: string | null;
   setChoiceDesignClip: (clipId: string | null) => void;
@@ -69,6 +72,8 @@ export const useMedia = create<MediaState>()((set, get) => ({
   setExportOpen: (exportOpen) => set({ exportOpen }),
   settingsOpen: false,
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  projectsOpen: false,
+  setProjectsOpen: (projectsOpen) => set({ projectsOpen }),
   choiceDesignClipId: null,
   setChoiceDesignClip: (choiceDesignClipId) => set({ choiceDesignClipId }),
   notice: null,

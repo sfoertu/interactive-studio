@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Upload } from 'lucide-react';
 import { lazy, Suspense, useEffect } from 'react';
 import { ExportDialog } from './components/ExportDialog';
+import { ProjectsDialog } from './components/ProjectsDialog';
 import { SettingsDialog } from './components/SettingsDialog';
 import { ChoiceDesignPanel } from './components/ChoiceDesignPanel';
 import { EditorView, markIn, markOut } from './components/editor/EditorView';
@@ -84,7 +85,7 @@ function useEditorShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const m = useMedia.getState();
-      if (m.previewOpen || m.exportOpen || m.settingsOpen || m.choiceDesignClipId) return;
+      if (m.previewOpen || m.exportOpen || m.settingsOpen || m.projectsOpen || m.choiceDesignClipId) return;
       const target = e.target as HTMLElement | null;
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !isTextField(target)) {
         const k = e.key.toLowerCase();
@@ -175,6 +176,7 @@ export default function App() {
   const previewOpen = useMedia((s) => s.previewOpen);
   const exportOpen = useMedia((s) => s.exportOpen);
   const settingsOpen = useMedia((s) => s.settingsOpen);
+  const projectsOpen = useMedia((s) => s.projectsOpen);
   const designClipId = useMedia((s) => s.choiceDesignClipId);
   useWindowFileDrop();
   useEditorShortcuts();
@@ -198,6 +200,7 @@ export default function App() {
       <DropOverlay />
       <AnimatePresence>{exportOpen && <ExportDialog key="export" />}</AnimatePresence>
       <AnimatePresence>{settingsOpen && <SettingsDialog key="settings" />}</AnimatePresence>
+      <AnimatePresence>{projectsOpen && <ProjectsDialog key="projects" />}</AnimatePresence>
       <AnimatePresence>{designClipId && <ChoiceDesignPanel key="choice-design" clipId={designClipId} />}</AnimatePresence>
       <AnimatePresence>
         {previewOpen && (
