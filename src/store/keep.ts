@@ -152,9 +152,10 @@ export async function removeAllStored() {
 
 /**
  * At startup: reconnects stored files to their clips (same ids — nothing is re-imported, so the timeline,
- * trims, effects and transitions are unchanged) and drops copies of clips no longer in the project.
+ * trims, effects and transitions are unchanged). Copies of clips in other projects are kept; only ids in no saved
+ * project or recovery point (`keep`, from store/library.ts) are dropped. Without `keep` nothing is deleted.
  */
-export async function restoreStoredMedia() {
+export async function restoreStoredMedia(keep: Set<string> | null = null) {
   if (!mediaDbAvailable()) return;
   try {
     const records = await getAllMedia();
@@ -163,7 +164,8 @@ export async function restoreStoredMedia() {
     for (const rec of records) {
       const clip = clips.find((c) => c.id === rec.clipId);
       if (!clip) {
-        await deleteMedia(rec.clipId).catch(() => {});
+        if (keep && !keep.has(rec.clipId)) await deleteMedia(rec.clipId).catch(() => {});
+        else entries[rec.clipId] = { status: 'stored', size: rec.fileSize };
         continue;
       }
       entries[rec.clipId] = { status: 'stored', size: rec.fileSize };

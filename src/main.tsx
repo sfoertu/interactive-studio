@@ -2,14 +2,13 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import './index.css';
-import { restoreStoredMedia } from './store/keep';
-import { restoreLinks } from './store/links';
+import { startLibrary } from './store/library';
 
-// Reconnect media to its clips (both opt-in): linked original files first, then copies kept on this device.
-void restoreLinks().finally(restoreStoredMedia);
-
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+// Open the project library (and the last project) first; media links and kept copies reconnect after it.
+void startLibrary().finally(() => {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+});

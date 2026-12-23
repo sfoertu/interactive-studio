@@ -72,6 +72,15 @@ const current = (): Doc => {
 const same = (a: Doc, b: Doc) => a.sequence === b.sequence && a.overlays === b.overlays && sameDesign(a.design, b.design);
 const publish = () => useHistory.setState({ canUndo: past.length > 0, canRedo: future.length > 0 });
 
+/** Forgets every undo / redo step (another project was opened). */
+export function clearHistory() {
+  past = [];
+  future = [];
+  depth = 0;
+  gestureStart = null;
+  publish();
+}
+
 function push(doc: Doc) {
   past.push(doc);
   if (past.length > LIMIT) past = past.slice(-LIMIT);

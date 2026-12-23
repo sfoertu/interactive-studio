@@ -1,5 +1,7 @@
 import { create } from 'zustand';
-import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import { CURRENT_SCHEMA, LEGACY_KEY } from '../lib/projectFormat';
+import { projectStorage } from '../lib/projectStorage';
 import { clamp } from '../lib/time';
 import { DEFAULT_DESIGN, editRuns, isStamp, normalizeDesign, normalizeRuns, PRESET_DESIGNS, runsText, type ChoiceDesign, type RichRun, type StampName } from '../lib/choiceDesign';
 
@@ -375,18 +377,24 @@ export function normalizeTransitions(sequence: SequenceItem[]): SequenceItem[] {
 const mapClip = (clips: Clip[], id: string, fn: (clip: Clip) => Clip) =>
   clips.map((clip) => (clip.id === id ? fn(clip) : clip));
 
-/** localStorage wrapper that never throws (e.g. quota exceeded). */
-const safeStorage: StateStorage = {
-  getItem: (key) => localStorage.getItem(key),
-  setItem: (key, value) => {
-    try {
-      localStorage.setItem(key, value);
-    } catch (error) {
-      console.warn('Interactive Studio: could not save project metadata', error);
-    }
-  },
-  removeItem: (key) => localStorage.removeItem(key),
-};
+/** A blank project (new project, and the state before a project is loaded). */
+export const blankProjectData = (): ProjectData => ({ ...initialData, clips: [], sequence: [], overlays: [] });
+
+/** The fields that are saved (metadata + settings only; object URLs live in the unpersisted media store). */
+export const partializeProject = (s: ProjectData): ProjectData => ({
+  title: s.title,
+  clips: s.clips,
+  sequence: s.sequence,
+  overlays: s.overlays,
+  selectedItemId: s.selectedItemId,
+  selectedOverlayId: s.selectedOverlayId,
+  startClipId: s.startClipId,
+  activeClipId: s.activeClipId,
+  aspectRatio: s.aspectRatio,
+  tab: s.tab,
+  timelineZoom: s.timelineZoom,
+  choiceDesign: s.choiceDesign,
+});
 
 export const useProject = create<ProjectState>()(
   persist(
@@ -758,9 +766,13 @@ export const useProject = create<ProjectState>()(
         set(selectedOverlayId ? { selectedOverlayId, selectedItemId: null } : { selectedOverlayId: null }),
     }),
     {
-      name: 'interactive-studio:project',
-      version: 10,
+      name: LEGACY_KEY,
+      version: CURRENT_SCHEMA,
+      // Loaded explicitly at startup (store/library.ts) once the project to open is known.
+      skipHydration: true,
       migrate: (persisted, version) => {
+        // The storage never hands over a newer project; this guards any other path.
+        if (version > CURRENT_SCHEMA) throw new Error(`Project schema v${version} is newer than this build (v${CURRENT_SCHEMA}).`);
         // v1 clips had no timeline; v1–v2 clips carried one shared trim (inPoint/outPoint on the clip).
         type LegacyClip = Clip & { inPoint?: number; outPoint?: number };
         type LegacyItem = Partial<SequenceItem> & { id: string; clipId: string; transition?: Partial<Transition> | null };
@@ -831,22 +843,9 @@ export const useProject = create<ProjectState>()(
           selectedOverlayId: null,
         } as ProjectData;
       },
-      storage: createJSONStorage(() => safeStorage),
+      storage: createJSONStorage(() => projectStorage),
       // Metadata + settings only. Object URLs live in the (unpersisted) media store.
-      partialize: (s): ProjectData => ({
-        title: s.title,
-        clips: s.clips,
-        sequence: s.sequence,
-        overlays: s.overlays,
-        selectedItemId: s.selectedItemId,
-        selectedOverlayId: s.selectedOverlayId,
-        startClipId: s.startClipId,
-        activeClipId: s.activeClipId,
-        aspectRatio: s.aspectRatio,
-        tab: s.tab,
-        timelineZoom: s.timelineZoom,
-        choiceDesign: s.choiceDesign,
-      }),
+      partialize: (s): ProjectData => partializeProject(s),
     },
   ),
 );

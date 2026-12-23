@@ -135,17 +135,24 @@ async function openRecord(rec: StoredHandle): Promise<boolean> {
   }
 }
 
-/** At startup: re-opens every remembered file whose permission is still granted; marks the rest. */
-export async function restoreLinks() {
+/**
+ * When a project opens: re-opens every remembered file of its clips whose permission is still granted and
+ * marks the rest. Links of clips that belong to other projects are left alone; only ids in no saved project
+ * or recovery point at all (`keep`, from store/library.ts) are dropped. Without `keep` nothing is deleted.
+ */
+export async function restoreLinks(keep: Set<string> | null = null) {
   if (!linkSupported()) return;
   try {
     const all = await getAllHandles();
     const { clips } = useProject.getState();
+    const { urls } = useMedia.getState();
     for (const rec of all) {
       if (!clips.some((c) => c.id === rec.clipId)) {
-        await deleteHandle(rec.clipId).catch(() => {});
+        if (keep && !keep.has(rec.clipId)) await deleteHandle(rec.clipId).catch(() => {});
         continue;
       }
+      // Already open in this session (e.g. a clip shared with the project opened before).
+      if (urls[rec.clipId] && records.has(rec.clipId)) continue;
       records.set(rec.clipId, rec);
       let perm: PermissionState = 'prompt';
       try {
