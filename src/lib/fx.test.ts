@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ClipEffect, FxKind } from '../store/project';
-import { defaultParams, drawsCss, EMPTY_FRAME, FX_LIBRARY, fxDef, fxFrame, fxLabel, GL_MAX_SIDE, glPasses, glScale, hsl, isKnownFx, leakStops, UNKNOWN_FX_LABEL } from './fx';
+import { defaultParams, drawsCss, effectLabel, EMPTY_FRAME, FX_LIBRARY, fxDef, fxFrame, fxLabel, GL_MAX_SIDE, glPasses, glScale, hsl, isKnownFx, leakStops, MISSING_TEXTURE_LABEL, UNKNOWN_FX_LABEL } from './fx';
+import { registerTextures, type TextureAsset } from './texturePack';
+
+/** Two pack images, as the manifest would list them: a screen glow with soft edges and an overlay grain plate. */
+const GLOW: TextureAsset = { id: 'test/fx-light-leaks-05-dual-amber', category: 'light-leaks', name: 'Dual amber', url: '/fx/test/glow.webp', width: 1344, height: 756, portrait: false, blend: 'screen', edgeFade: true };
+const PLATE: TextureAsset = { id: 'test/fx-film-grain-02-16mm-coarse', category: 'film-grain', name: '16mm coarse', url: '/fx/test/grain.webp', width: 1920, height: 1080, portrait: false, blend: 'overlay', edgeFade: false };
+registerTextures([GLOW, PLATE]);
 
 const fx = (kind: FxKind, extra: Partial<ClipEffect> = {}): ClipEffect => ({
   id: kind,
@@ -9,6 +15,7 @@ const fx = (kind: FxKind, extra: Partial<ClipEffect> = {}): ClipEffect => ({
   duration: 2,
   intensity: 1,
   params: defaultParams(kind),
+  ...(kind === 'texture' ? { asset: GLOW.id } : {}),
   ...extra,
 });
 
@@ -38,7 +45,7 @@ describe('fxFrame', () => {
   it('every CSS effect changes the picture mid-way', () => {
     for (const kind of CSS_KINDS) {
       const f = fxFrame([fx(kind)], 2.02, 1920);
-      const changed = f.transform !== '' || f.brightness !== 1 || f.blur !== null || f.glitch !== null || f.flash > 0 || f.grain !== null || f.leak !== null;
+      const changed = f.transform !== '' || f.brightness !== 1 || f.blur !== null || f.glitch !== null || f.flash > 0 || f.grain !== null || f.leak !== null || f.textures !== null;
       expect(changed, kind).toBe(true);
     }
   });
@@ -231,5 +238,60 @@ describe('Vintage Film and Split Tone', () => {
     expect(hsl(120, 1, 0.5)).toEqual([0, 1, 0]);
     expect(hsl(240, 1, 0.5)).toEqual([0, 0, 1]);
     expect(hsl(-120, 1, 0.5)).toEqual([0, 0, 1]);
+  });
+});
+
+describe('Texture (pack images)', () => {
+  it('takes blend, edge fade and image from the manifest entry, in effect order', () => {
+    const f = fxFrame([fx('texture'), fx('texture', { id: 'b', asset: PLATE.id })], 2, 1920);
+    expect(f.textures!.map((t) => [t.asset, t.url, t.blend, t.edgeFade])).toEqual([
+      [GLOW.id, GLOW.url, 'screen', true],
+      [PLATE.id, PLATE.url, 'overlay', false],
+    ]);
+  });
+
+  it('an asset the pack does not have is kept but draws nothing, and is named as missing', () => {
+    const e = fx('texture', { asset: 'pack-99/fx-gone-01-x' });
+    const f = fxFrame([e], 2, 1920);
+    expect(f.active).toEqual(['texture']);
+    expect(f.textures).toBeNull();
+    expect(effectLabel(e)).toBe(MISSING_TEXTURE_LABEL);
+    expect(effectLabel(fx('texture'))).toBe('Dual amber');
+    expect(effectLabel(fx('flash'))).toBe(fxLabel('flash'));
+  });
+
+  it('never shows the image edges: scale ≥ 1 + 2 |translate| at every moment and Motion setting', () => {
+    for (const asset of [GLOW.id, PLATE.id])
+      for (const motion of [0, 0.5, 1])
+        for (let u = 1; u < 3; u += 0.013) {
+          const t = fxFrame([fx('texture', { asset, params: { motion } })], u, 1920).textures?.[0];
+          if (!t) continue;
+          expect(t.scale + 1e-9).toBeGreaterThanOrEqual(1 + (2 * Math.max(Math.abs(t.x), Math.abs(t.y))) / 100);
+        }
+  });
+
+  it('fades in and out with the effect and follows intensity', () => {
+    const at = (u: number, intensity = 1) => fxFrame([fx('texture', { intensity })], u, 1920).textures?.[0]?.opacity ?? 0;
+    expect(at(1)).toBe(0);
+    expect(at(2)).toBeCloseTo(1);
+    expect(at(2, 0.4)).toBeCloseTo(0.4);
+    expect(at(2.9999)).toBeLessThan(0.01);
+    expect(fxFrame([fx('texture', { intensity: 0 })], 2, 1920).textures).toBeNull();
+  });
+
+  it('a grain plate re-seats every 1/24 s (held within a step); a glow drifts smoothly', () => {
+    const plate = (u: number) => fxFrame([fx('texture', { asset: PLATE.id })], u, 1920).textures![0];
+    expect(plate(1.5 + 0.001)).toEqual(plate(1.5 + 0.03));
+    expect(plate(1.5 + 0.001).x).not.toBe(plate(1.5 + 0.05).x);
+    const glow = (u: number) => fxFrame([fx('texture')], u, 1920).textures![0];
+    expect(Math.abs(glow(2.01).x - glow(2).x)).toBeLessThan(0.05);
+    expect(glow(1.2).x).not.toBe(glow(2.8).x);
+  });
+
+  it('Motion 0 holds the image still at cover size', () => {
+    const t = fxFrame([fx('texture', { params: { motion: 0 } })], 2.3, 1920).textures![0];
+    expect(t.x).toBeCloseTo(0);
+    expect(t.y).toBeCloseTo(0);
+    expect(t.scale).toBeCloseTo(1);
   });
 });

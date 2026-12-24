@@ -13,7 +13,8 @@ import { clamp } from '../../lib/time';
 import { useMedia } from '../../store/media';
 import type { Transport } from '../../store/player';
 import type { ClipEffect, FxKind } from '../../store/project';
-import { cssId, FxDefs, FxLeak, FxOverlay, fxPicture } from './FxLayers';
+import { cssId, FxDefs, FxLeak, FxOverlay, fxPicture, FxTexture } from './FxLayers';
+import { usesTextures, useTexturePack } from '../../lib/texturePack';
 import { GlCanvas, useGl } from './GlCanvas';
 import { GlTransitionCanvas, useCompositor } from './GlTransitionCanvas';
 import { glTransitionFallbackFx, isGlTransition, withFallbackFx } from '../../lib/transitionsGl';
@@ -31,11 +32,14 @@ export function SequenceVideo({
   transport,
   className = '',
   previewFx = null,
+  previewAsset = null,
 }: {
   transport: Transport;
   className?: string;
   /** Library hover: loops this effect over the current frame without touching the edit. */
   previewFx?: FxKind | null;
+  /** With previewFx 'texture': the pack asset previewed. */
+  previewAsset?: string | null;
 }) {
   const uid = cssId(useId());
   const useTransport = transport.store;
@@ -196,11 +200,16 @@ export function SequenceVideo({
     const list: ClipEffect[] = item.fx ?? [];
     if (previewing && previewFx && item.id === frame.cur?.id) {
       const d = FX_LIBRARY[previewFx].duration;
-      return [...list, { id: 'preview', kind: previewFx, start: u - previewT, duration: d, intensity: DEFAULT_INTENSITY, params: defaultParams(previewFx) }];
+      return [
+        ...list,
+        { id: 'preview', kind: previewFx, start: u - previewT, duration: d, intensity: DEFAULT_INTENSITY, params: defaultParams(previewFx), asset: previewAsset ?? undefined },
+      ];
     }
     return list;
   });
   const passesBySlot = frame.slots.map((item, k) => (item ? glPasses(lists[k], currentTime - item.start) : []));
+  // Texture effects need the pack manifest; subscribing re-renders the paused frame once it has loaded.
+  useTexturePack(previewFx === 'texture' || layout.items.some((i) => usesTextures(i.fx)));
   // A shader transition anywhere on the timeline loads the stage and the compositor ahead of time.
   const hasGlTransition = layout.items.some((i) => i.overlapIn > 0 && isGlTransition(i.transitionKind));
   // The WebGL stage is fetched the first time a shader effect is on screen (or previewed).
@@ -287,6 +296,11 @@ export function SequenceVideo({
           <FxLeak
             frame={fxf}
             testId={`fx-leak-${k}`}
+            style={{ opacity: look.opacity, transform: look.transform, zIndex: isCur ? 1 : 2, ...mask }}
+          />
+          <FxTexture
+            frame={fxf}
+            testId={`fx-texture-${k}`}
             style={{ opacity: look.opacity, transform: look.transform, zIndex: isCur ? 1 : 2, ...mask }}
           />
           </Fragment>

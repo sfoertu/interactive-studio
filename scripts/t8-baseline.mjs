@@ -29,6 +29,8 @@
 //         T8_CASE=vintage — the second clip gets Vintage Film (WebGL, own grain) instead of bloom
 //         T8_CASE=grain   — the second clip gets Film Grain (CSS / canvas overlay) instead of bloom
 //         T8_CASE=chroma  — the title is saturated red (#FF1744) and larger (saturated-chroma text over the picture)
+//         T8_CASE=leaktex — the second clip gets a pack-02 Texture: light leak, screen blend + edge fade
+//         T8_CASE=graintex — the second clip gets a pack-02 Texture: film-grain plate, overlay blend
 //         (default: the canonical project above; the 5 points stay at the same frames in every case)
 // Needs the dev server (it imports /src modules and /@id/mp4-muxer), not `vite preview`. Run it on a freshly
 // started dev server: after hot-module updates the page may load other module instances than the script imports.
@@ -39,7 +41,8 @@ import { join } from 'node:path';
 
 const url = process.argv[2] ?? 'http://localhost:5173/';
 const testCase = process.env.T8_CASE ?? 'base';
-if (!['base', 'vintage', 'grain', 'chroma'].includes(testCase)) { console.error(`Unknown T8_CASE: ${testCase} (base, vintage, grain or chroma)`); process.exit(2); }
+const TEXTURE_CASES = { leaktex: 'pack-02/fx-light-leaks-05-dual-amber', graintex: 'pack-02/fx-film-grain-02-16mm-coarse' };
+if (!['base', 'vintage', 'grain', 'chroma', ...Object.keys(TEXTURE_CASES)].includes(testCase)) { console.error(`Unknown T8_CASE: ${testCase} (base, vintage, grain, chroma, leaktex or graintex)`); process.exit(2); }
 const outDir = process.argv[3] ?? mkdtempSync(join(tmpdir(), 'is-t8-out-'));
 const candidates = [
   process.env.BROWSER,
@@ -99,7 +102,7 @@ try {
   await send('Page.navigate', { url }); await sleep(3500);
 
   // 1. The fixed test project.
-  const setup = await ev(async (testCase) => {
+  const setup = await ev(async ([testCase, textureAsset]) => {
     const { useLibrary } = await import('/src/store/library.ts');
     for (let i = 0; i < 100 && !useLibrary.getState().ready; i++) await new Promise((r) => setTimeout(r, 100));
     if (!useLibrary.getState().ready) throw new Error('The project library did not start (restart the dev server and try again).');
@@ -139,6 +142,7 @@ try {
         { ...a, effects: { brightness: 0.92, contrast: 1.2, saturation: 0.75 }, fx: [{ id: 'fx-zoom', kind: 'zoomIn', start: 0, duration: 4.5, intensity: 1, params: defaults('zoomIn') }] },
         { ...b, transition: { fromItemId: a.id, duration: 1, kind: 'crossfade' }, fx: testCase === 'vintage' ? [{ id: 'fx-vintage', kind: 'vintageFilm', start: 1.5, duration: 2.5, intensity: 1, params: defaults('vintageFilm') }]
           : testCase === 'grain' ? [{ id: 'fx-grain', kind: 'grain', start: 1.5, duration: 2.5, intensity: 1, params: defaults('grain') }]
+          : textureAsset ? [{ id: 'fx-texture', kind: 'texture', start: 1.5, duration: 2.5, intensity: 1, params: defaults('texture'), asset: textureAsset }]
           : [{ id: 'fx-bloom', kind: 'bloom', start: 1.5, duration: 2.5, intensity: 1, params: defaults('bloom') }] },
       ],
       overlays: [testCase === 'chroma'
@@ -146,10 +150,16 @@ try {
         : { id: 'ov-title', kind: 'title', start: 0.5, end: 7, text: 'Reference frame', size: 8, color: '#FFFFFF', x: 50, y: 82 }],
       selectedItemId: null,
     });
+    if (textureAsset) {
+      // The pack manifest and image, decoded before the monitor is captured (the export awaits them itself).
+      const { loadTextureImages, textureMeta } = await import('/src/lib/texturePack.ts');
+      await loadTextureImages([textureAsset]);
+      if (!textureMeta(textureAsset)) throw new Error(`Texture ${textureAsset} is not in the pack manifest (public/fx/pack-02).`);
+    }
     const { buildLayout } = await import('/src/lib/sequence.ts');
     const st = useProject.getState(); const layout = buildLayout(st.sequence, st.clips);
     return { case: testCase, total: layout.total, items: layout.items.map((i) => ({ start: +i.start.toFixed(3), end: +i.end.toFixed(3) })), transition: !!st.sequence[1].transition };
-  }, testCase);
+  }, [testCase, TEXTURE_CASES[testCase] ?? null]);
   console.log('setup', JSON.stringify(setup));
 
   // 2. Export with the app's exporter (same call as the smoke test); keep the MP4 for decoding.
@@ -196,7 +206,7 @@ try {
     { name: 'zoom start + title', f: 15 },
     { name: 'zoom mid + colour', f: 75 },
     { name: 'crossfade mid', f: Math.round((setup.items[1].start + 0.5) * 30) },
-    { name: { vintage: 'vintage film mid (WebGL)', grain: 'film grain mid' }[testCase] ?? 'bloom mid (WebGL)', f: Math.round((setup.items[1].start + 2.75) * 30) },
+    { name: { vintage: 'vintage film mid (WebGL)', grain: 'film grain mid', leaktex: 'texture leak mid (screen + edge fade)', graintex: 'texture grain mid (overlay)' }[testCase] ?? 'bloom mid (WebGL)', f: Math.round((setup.items[1].start + 2.75) * 30) },
     { name: 'plain end', f: endFrame, srcLocal: endFrame / 30 + 1 / 60 - setup.items[1].start },
   ];
   const results = [];

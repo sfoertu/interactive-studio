@@ -47,8 +47,9 @@ export function fxTarget() {
 /**
  * Applies a library effect to the target copy: from the playhead when it is over the copy, else from the
  * copy's start, with the effect's default length (clamped to the copy). Selects the new effect.
+ * `asset`: the texture-pack image of a `texture` effect.
  */
-export function applyFx(kind: FxKind) {
+export function applyFx(kind: FxKind, asset?: string) {
   const item = fxTarget();
   if (!item) return null;
   const t = usePlayer.getState().currentTime;
@@ -59,7 +60,7 @@ export function applyFx(kind: FxKind) {
   player.pause();
   const project = useProject.getState();
   project.selectItem(item.id);
-  const id = project.addFx(item.id, { kind, start, duration, intensity: DEFAULT_INTENSITY, params: defaultParams(kind) });
+  const id = project.addFx(item.id, { kind, start, duration, intensity: DEFAULT_INTENSITY, params: defaultParams(kind), ...(asset ? { asset } : {}) });
   const media = useMedia.getState();
   media.selectTransition(null);
   media.selectFx(id);

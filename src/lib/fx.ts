@@ -1,5 +1,6 @@
 import type { ClipEffect, FxKind } from '../store/project';
 import { bell as bellOf, cubicBezier, edgeEnvelope, inOutQuad, inOutSine, linear, outCubic, progress, smoothstep, spring, type Easing } from './ease';
+import { textureMeta, type TextureBlend } from './texturePack';
 import { clamp } from './time';
 
 export interface FxParamDef {
@@ -196,6 +197,12 @@ export const FX_LIBRARY: Record<FxKind, FxDef> = {
       { key: 'balance', label: 'Balance', min: -1, max: 1, step: 0.05, default: 0, format: (v) => (Math.abs(v) < 0.025 ? 'Even' : v < 0 ? `Shadows ${Math.round(-v * 100)} %` : `Highlights ${Math.round(v * 100)} %`) },
     ],
   },
+  texture: {
+    label: 'Texture',
+    hint: 'Light, particle and grain image over the picture',
+    duration: 3,
+    params: [{ key: 'motion', label: 'Motion', min: 0, max: 1, step: 0.05, default: 0.5, format: (v) => `${Math.round(v * 100)} %` }],
+  },
   pixelate: {
     label: 'Pixelate',
     hint: 'Blocks grow, then resolve',
@@ -213,6 +220,12 @@ export const isKnownFx = (kind: string): kind is FxKind => Object.prototype.hasO
 export const fxDef = (kind: string): FxDef | undefined => (isKnownFx(kind) ? FX_LIBRARY[kind] : undefined);
 export const UNKNOWN_FX_LABEL = 'Unavailable effect';
 export const fxLabel = (kind: string) => fxDef(kind)?.label ?? UNKNOWN_FX_LABEL;
+export const MISSING_TEXTURE_LABEL = 'Missing texture';
+/** Name of one placed effect: a texture is named by its image (“Large soft rose”), the rest by their kind. */
+export function effectLabel(e: Pick<ClipEffect, 'kind' | 'asset'>) {
+  if (e.kind !== 'texture') return fxLabel(e.kind);
+  return textureMeta(e.asset)?.name ?? (e.asset ? MISSING_TEXTURE_LABEL : fxLabel(e.kind));
+}
 
 export const DEFAULT_INTENSITY = 0.8;
 
@@ -295,6 +308,8 @@ export interface FxFrame {
   grain: { opacity: number; x: number; y: number; size: number } | null;
   /** Light-leak glows, drawn over the picture with screen blending (null when none). */
   leak: LeakBlob[] | null;
+  /** Texture-pack images over the picture, in effect order, above the leak glows (null when none). */
+  textures: TextureLayer[] | null;
   /**
    * CSS filter functions that stand in for the shader effects (Vintage Film, Split Tone) when WebGL is not
    * running; '' when none. Applied by the monitor and the exporter only when the shader pass did not draw.
@@ -304,7 +319,33 @@ export interface FxFrame {
   active: FxKind[];
 }
 
-export const EMPTY_FRAME: FxFrame = { transform: '', brightness: 1, blur: null, glitch: null, flash: 0, grain: null, leak: null, fallbackFilter: '', active: [] };
+/**
+ * One texture image at one moment. It covers the frame (object-fit: cover, centred), then moves by `x` / `y`
+ * (% of the frame) and `scale` about the centre — the scale always hides the image's edges. Blended onto the
+ * picture with `blend` at `opacity`; `edgeFade` fades it out over TEXTURE_EDGE_FADE of each side.
+ */
+export interface TextureLayer {
+  asset: string;
+  url: string;
+  blend: TextureBlend;
+  edgeFade: boolean;
+  opacity: number;
+  x: number;
+  y: number;
+  scale: number;
+}
+
+/** CSS transform of a texture layer (the canvas parses the same string). */
+export const textureTransform = (t: TextureLayer) => `translate(${t.x.toFixed(3)}%, ${t.y.toFixed(3)}%) scale(${t.scale.toFixed(4)})`;
+
+/** Stable number from an asset id (its drift direction), so the same texture always moves the same way. */
+const hashId = (s: string) => {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return Math.abs(h);
+};
+
+export const EMPTY_FRAME: FxFrame = { transform: '', brightness: 1, blur: null, glitch: null, flash: 0, grain: null, leak: null, textures: null, fallbackFilter: '', active: [] };
 
 /**
  * Computes the picture of a clip's effects at `u` seconds after the clip's start on the timeline.
@@ -324,6 +365,7 @@ export function fxFrame(effects: readonly ClipEffect[] | undefined, u: number, w
   let flash = 0;
   let grain: FxFrame['grain'] = null;
   let leak: LeakBlob[] | null = null;
+  let textures: TextureLayer[] | null = null;
   const fallback: string[] = [];
   const active: FxKind[] = [];
 
@@ -387,6 +429,32 @@ export function fxFrame(effects: readonly ClipEffect[] | undefined, u: number, w
             alpha: clamp(I * env * (0.5 + 0.5 * vnoise(local * 1.4 + i * 4.3 + seed * 9.1)) * [0.85, 0.65, 0.5][i], 0, 1),
           });
         }
+        break;
+      }
+      case 'texture': {
+        const meta = textureMeta(e.asset);
+        if (!meta) break; // unknown asset or manifest not loaded: nothing drawn (the effect stays in the project)
+        const m = clamp(param(e, 'motion'), 0, 1);
+        let x = 0;
+        let y = 0;
+        let scale = 1;
+        if (meta.blend === 'overlay') {
+          // Grain plates re-seat every 1/24 s, like a projected print; ±2 % at full motion.
+          const step = Math.floor(local * 24);
+          const j = 0.02 * m;
+          x = (rand(step + 211) - 0.5) * 2 * j * 100;
+          y = (rand(step + 223) - 0.5) * 2 * j * 100;
+          scale = 1 + 2 * j;
+        } else {
+          // Light and particles drift slowly along their own direction and breathe in a little.
+          const ease = inOutSine(p);
+          const pan = 0.04 * m;
+          const angle = ((hashId(meta.id) % 360) * Math.PI) / 180;
+          x = Math.cos(angle) * pan * (ease - 0.5) * 100;
+          y = Math.sin(angle) * pan * (ease - 0.5) * 100;
+          scale = (1 + pan) * (1 + 0.06 * m * ease);
+        }
+        (textures ??= []).push({ asset: meta.id, url: meta.url, blend: meta.blend, edgeFade: meta.edgeFade, opacity: I * env, x, y, scale });
         break;
       }
       case 'vintageFilm': {
@@ -461,7 +529,7 @@ export function fxFrame(effects: readonly ClipEffect[] | undefined, u: number, w
   if (rot) parts.push(`rotate(${rot.toFixed(3)}deg)`);
   if (scale !== 1) parts.push(`scale(${scale.toFixed(4)})`);
   const blur = blurX > 0.05 || blurY > 0.05 ? { x: blurX, y: blurY } : null;
-  return { transform: parts.join(' '), brightness, blur, glitch, flash, grain, leak, fallbackFilter: fallback.join(' '), active };
+  return { transform: parts.join(' '), brightness, blur, glitch, flash, grain, leak, textures, fallbackFilter: fallback.join(' '), active };
 }
 
 export type GlKind = 'bloom' | 'shockwave' | 'zoomBlur' | 'crt' | 'pixelate' | 'vintageFilm' | 'splitTone';

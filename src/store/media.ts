@@ -50,7 +50,9 @@ interface MediaState {
   setLeftPanel: (panel: LeftPanel) => void;
   /** Effect being previewed from the library (shown on the monitor only, never stored). */
   fxHover: FxKind | null;
-  setFxHover: (kind: FxKind | null) => void;
+  /** With fxHover 'texture': the pack asset being previewed. */
+  fxHoverAsset: string | null;
+  setFxHover: (kind: FxKind | null, asset?: string | null) => void;
   setUrl: (clipId: string, url: string) => void;
   removeUrl: (clipId: string) => void;
   beginImport: () => void;
@@ -84,7 +86,8 @@ export const useMedia = create<MediaState>()((set, get) => ({
   leftPanel: 'media',
   setLeftPanel: (leftPanel) => set({ leftPanel }),
   fxHover: null,
-  setFxHover: (fxHover) => set({ fxHover }),
+  fxHoverAsset: null,
+  setFxHover: (fxHover, asset = null) => set({ fxHover, fxHoverAsset: fxHover ? asset : null }),
   focusInspector: (section) => set((s) => ({ inspectorFocus: { section, nonce: (s.inspectorFocus?.nonce ?? 0) + 1 } })),
 
   selectTransition: (selectedTransitionId) => set({ selectedTransitionId }),

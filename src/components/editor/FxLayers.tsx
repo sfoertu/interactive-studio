@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
-import { grainTileUrl, leakStops, type FxFrame } from '../../lib/fx';
+import { grainTileUrl, leakStops, textureTransform, type FxFrame } from '../../lib/fx';
+import { EDGE_FADE_STOPS } from '../../lib/texturePack';
 
 /** Makes a React id usable inside url(#…). */
 export const cssId = (id: string) => id.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -75,6 +76,56 @@ export function FxLeak({ frame, style, testId }: { frame: FxFrame; style?: CSSPr
         />
       ))}
     </div>
+  );
+}
+
+/** Alpha mask (CSS gradient) that fades a layer out along one axis; the export draws the same stops. */
+const edgeGradient = (dir: 'right' | 'bottom') =>
+  `linear-gradient(to ${dir}, ${EDGE_FADE_STOPS.map(([o, a]) => `rgba(0,0,0,${a}) ${(o * 100).toFixed(1)}%`).join(', ')})`;
+
+/**
+ * Texture-pack images over a picture, each its own sibling layer (like the grain: a styled wrapper would be a
+ * stacking context and the blend would miss the picture). The layer covers the frame and blends with the
+ * manifest's mode; the image inside is cover-fitted and moved (textureTransform). An edge fade and a transition's
+ * wipe mask are intersected (alphas multiply — the exporter applies them one after the other with destination-in).
+ */
+export function FxTexture({ frame, style, testId }: { frame: FxFrame; style?: CSSProperties; testId?: string }) {
+  if (!frame.textures?.length) return null;
+  const base = typeof style?.opacity === 'number' ? style.opacity : 1;
+  const wipe = (style?.maskImage as string | undefined) || undefined;
+  return (
+    <>
+      {frame.textures.map((t, i) => {
+        if (t.opacity <= 0) return null;
+        const masks = [wipe, ...(t.edgeFade ? [edgeGradient('right'), edgeGradient('bottom')] : [])].filter(Boolean) as string[];
+        const maskImage = masks.length ? masks.join(', ') : undefined;
+        return (
+          <div
+            key={`${t.asset}-${i}`}
+            data-testid="fx-texture"
+            data-layer={testId}
+            data-asset={t.asset}
+            data-blend={t.blend}
+            data-edge={t.edgeFade ? '1' : ''}
+            className="pointer-events-none absolute inset-0 overflow-hidden"
+            style={{
+              ...style,
+              opacity: base * t.opacity,
+              mixBlendMode: t.blend,
+              maskImage,
+              WebkitMaskImage: maskImage,
+              maskComposite: masks.length > 1 ? 'intersect' : undefined,
+              WebkitMaskComposite: masks.length > 1 ? 'source-in' : undefined,
+            }}
+          >
+            <div
+              className="absolute inset-0 bg-cover bg-center"
+              style={{ backgroundImage: `url(${t.url})`, transform: textureTransform(t) }}
+            />
+          </div>
+        );
+      })}
+    </>
   );
 }
 

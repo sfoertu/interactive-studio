@@ -1,0 +1,1337 @@
+{
+  "pack": "higgsfield-pack-02",
+  "note": "Pack-02 working copies (WebP q0.98 for film-grain, q0.85 for the rest; long side <= 1920). Film-grain plates contrast-boosted around their own mean to 6-10 levels of luma variation at 1920 px (04 fine-digital luma-only). Commercial use cleared by the owner on 2026-12-23. PNG originals are kept outside the repository.",
+  "blendNotes": {
+    "overlay": "film-grain sits on mid-grey (~126): use overlay or soft-light",
+    "screen": "black ground: screen / lighten"
+  },
+  "dropped": [
+    "fx-dust-textures-06-projector-lint.png (near-empty)",
+    "fx-dust-textures-08-worn-celluloid.png (near-empty)",
+    "fx-dust-textures-09-silver-micro-dust.png (near-empty)"
+  ],
+  "count": 88,
+  "totalBytes": 10092500,
+  "items": [
+    {
+      "file": "bokeh/fx-bokeh-02-cool-blue-orbs.webp",
+      "category": "bokeh",
+      "width": 1344,
+      "height": 756,
+      "bytes": 13998,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-bokeh-02-cool-blue-orbs.png"
+    },
+    {
+      "file": "bokeh/fx-bokeh-03-multicolor-city.webp",
+      "category": "bokeh",
+      "width": 1344,
+      "height": 756,
+      "bytes": 18132,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-bokeh-03-multicolor-city.png"
+    },
+    {
+      "file": "bokeh/fx-bokeh-04-hexagon-gold.webp",
+      "category": "bokeh",
+      "width": 1344,
+      "height": 756,
+      "bytes": 21008,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-bokeh-04-hexagon-gold.png"
+    },
+    {
+      "file": "bokeh/fx-bokeh-05-tiny-sparkle-cluster.webp",
+      "category": "bokeh",
+      "width": 1344,
+      "height": 756,
+      "bytes": 83936,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-bokeh-05-tiny-sparkle-cluster.png"
+    },
+    {
+      "file": "bokeh/fx-bokeh-06-large-soft-rose.webp",
+      "category": "bokeh",
+      "width": 1344,
+      "height": 756,
+      "bytes": 32400,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": true,
+      "source": "pack-02/fx-bokeh-06-large-soft-rose.png"
+    },
+    {
+      "file": "bokeh/fx-bokeh-07-emerald-night.webp",
+      "category": "bokeh",
+      "width": 1344,
+      "height": 756,
+      "bytes": 20710,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-bokeh-07-emerald-night.png"
+    },
+    {
+      "file": "bokeh/fx-bokeh-08-warm-edge-frame.webp",
+      "category": "bokeh",
+      "width": 1344,
+      "height": 756,
+      "bytes": 25252,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-bokeh-08-warm-edge-frame.png"
+    },
+    {
+      "file": "bokeh/fx-bokeh-09-anamorphic-oval-gold.webp",
+      "category": "bokeh",
+      "width": 1344,
+      "height": 756,
+      "bytes": 42406,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-bokeh-09-anamorphic-oval-gold.png"
+    },
+    {
+      "file": "bokeh/fx-bokeh-10-minimal-white-dots.webp",
+      "category": "bokeh",
+      "width": 1344,
+      "height": 756,
+      "bytes": 4270,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-bokeh-10-minimal-white-dots.png"
+    },
+    {
+      "file": "dust-textures/fx-dust-textures-02-vertical-scratches.webp",
+      "category": "dust-textures",
+      "width": 1344,
+      "height": 756,
+      "bytes": 3502,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-dust-textures-02-vertical-scratches.png"
+    },
+    {
+      "file": "dust-textures/fx-dust-textures-03-floating-white-dust.webp",
+      "category": "dust-textures",
+      "width": 1344,
+      "height": 756,
+      "bytes": 4192,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-dust-textures-03-floating-white-dust.png"
+    },
+    {
+      "file": "dust-textures/fx-dust-textures-04-archival-hairs.webp",
+      "category": "dust-textures",
+      "width": 1344,
+      "height": 756,
+      "bytes": 3376,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-dust-textures-04-archival-hairs.png"
+    },
+    {
+      "file": "dust-textures/fx-dust-textures-05-dense-micro-specks.webp",
+      "category": "dust-textures",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 9654,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-dust-textures-05-dense-micro-specks.png"
+    },
+    {
+      "file": "dust-textures/fx-dust-textures-07-soft-blurred-motes.webp",
+      "category": "dust-textures",
+      "width": 1344,
+      "height": 756,
+      "bytes": 4792,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-dust-textures-07-soft-blurred-motes.png"
+    },
+    {
+      "file": "dust-textures/fx-dust-textures-10-heavy-scratches.webp",
+      "category": "dust-textures",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 20222,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-dust-textures-10-heavy-scratches.png"
+    },
+    {
+      "file": "film-grain/fx-film-grain-02-16mm-coarse.webp",
+      "category": "film-grain",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 1030642,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "overlay",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-film-grain-02-16mm-coarse.png"
+    },
+    {
+      "file": "film-grain/fx-film-grain-03-8mm-heavy.webp",
+      "category": "film-grain",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 833322,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "overlay",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-film-grain-03-8mm-heavy.png"
+    },
+    {
+      "file": "film-grain/fx-film-grain-04-fine-digital.webp",
+      "category": "film-grain",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 633136,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "overlay",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-film-grain-04-fine-digital.png"
+    },
+    {
+      "file": "film-grain/fx-film-grain-05-color-chroma.webp",
+      "category": "film-grain",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 1184082,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "overlay",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-film-grain-05-color-chroma.png"
+    },
+    {
+      "file": "film-grain/fx-film-grain-06-medium-soft.webp",
+      "category": "film-grain",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 890906,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "overlay",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-film-grain-06-medium-soft.png"
+    },
+    {
+      "file": "film-grain/fx-film-grain-07-high-iso-mono.webp",
+      "category": "film-grain",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 1003244,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "overlay",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-film-grain-07-high-iso-mono.png"
+    },
+    {
+      "file": "film-grain/fx-film-grain-08-warm-analog.webp",
+      "category": "film-grain",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 972784,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "overlay",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-film-grain-08-warm-analog.png"
+    },
+    {
+      "file": "film-grain/fx-film-grain-09-ultra-subtle.webp",
+      "category": "film-grain",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 964042,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "overlay",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-film-grain-09-ultra-subtle.png"
+    },
+    {
+      "file": "film-grain/fx-film-grain-10-vintage-print.webp",
+      "category": "film-grain",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 1012184,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "overlay",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-film-grain-10-vintage-print.png"
+    },
+    {
+      "file": "golden-particles/fx-golden-particles-02-rising-embers.webp",
+      "category": "golden-particles",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 7576,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-golden-particles-02-rising-embers.png"
+    },
+    {
+      "file": "golden-particles/fx-golden-particles-03-shimmer-drift.webp",
+      "category": "golden-particles",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 182742,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-golden-particles-03-shimmer-drift.png"
+    },
+    {
+      "file": "golden-particles/fx-golden-particles-04-bright-sparks-left.webp",
+      "category": "golden-particles",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 10538,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-golden-particles-04-bright-sparks-left.png"
+    },
+    {
+      "file": "golden-particles/fx-golden-particles-05-deep-depth-glitter.webp",
+      "category": "golden-particles",
+      "width": 1344,
+      "height": 756,
+      "bytes": 20132,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-golden-particles-05-deep-depth-glitter.png"
+    },
+    {
+      "file": "golden-particles/fx-golden-particles-06-falling-stardust.webp",
+      "category": "golden-particles",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 220508,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-golden-particles-06-falling-stardust.png"
+    },
+    {
+      "file": "golden-particles/fx-golden-particles-07-warm-pollen.webp",
+      "category": "golden-particles",
+      "width": 1344,
+      "height": 756,
+      "bytes": 15314,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-golden-particles-07-warm-pollen.png"
+    },
+    {
+      "file": "golden-particles/fx-golden-particles-08-metallic-confetti.webp",
+      "category": "golden-particles",
+      "width": 1344,
+      "height": 756,
+      "bytes": 4992,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-golden-particles-08-metallic-confetti.png"
+    },
+    {
+      "file": "golden-particles/fx-golden-particles-09-swirling-trail.webp",
+      "category": "golden-particles",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 24136,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-golden-particles-09-swirling-trail.png"
+    },
+    {
+      "file": "golden-particles/fx-golden-particles-10-edge-sparkles.webp",
+      "category": "golden-particles",
+      "width": 1344,
+      "height": 756,
+      "bytes": 5112,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-golden-particles-10-edge-sparkles.png"
+    },
+    {
+      "file": "lens-flare/fx-lens-flare-02-warm-gold-horizontal.webp",
+      "category": "lens-flare",
+      "width": 1344,
+      "height": 756,
+      "bytes": 10646,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-lens-flare-02-warm-gold-horizontal.png"
+    },
+    {
+      "file": "lens-flare/fx-lens-flare-03-white-starburst.webp",
+      "category": "lens-flare",
+      "width": 1344,
+      "height": 756,
+      "bytes": 19952,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-lens-flare-03-white-starburst.png"
+    },
+    {
+      "file": "lens-flare/fx-lens-flare-04-violet-anamorphic.webp",
+      "category": "lens-flare",
+      "width": 1344,
+      "height": 756,
+      "bytes": 8996,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-lens-flare-04-violet-anamorphic.png"
+    },
+    {
+      "file": "lens-flare/fx-lens-flare-05-sun-edge-glow.webp",
+      "category": "lens-flare",
+      "width": 1344,
+      "height": 756,
+      "bytes": 9204,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-lens-flare-05-sun-edge-glow.png"
+    },
+    {
+      "file": "lens-flare/fx-lens-flare-06-red-sci-fi.webp",
+      "category": "lens-flare",
+      "width": 1344,
+      "height": 756,
+      "bytes": 9680,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-lens-flare-06-red-sci-fi.png"
+    },
+    {
+      "file": "lens-flare/fx-lens-flare-07-soft-opal-flare.webp",
+      "category": "lens-flare",
+      "width": 1344,
+      "height": 756,
+      "bytes": 8998,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-lens-flare-07-soft-opal-flare.png"
+    },
+    {
+      "file": "lens-flare/fx-lens-flare-08-diagonal-rainbow-flare.webp",
+      "category": "lens-flare",
+      "width": 1344,
+      "height": 756,
+      "bytes": 14516,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-lens-flare-08-diagonal-rainbow-flare.png"
+    },
+    {
+      "file": "lens-flare/fx-lens-flare-09-dual-cyan-streaks.webp",
+      "category": "lens-flare",
+      "width": 1344,
+      "height": 756,
+      "bytes": 7146,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-lens-flare-09-dual-cyan-streaks.png"
+    },
+    {
+      "file": "lens-flare/fx-lens-flare-10-amber-corner-burst.webp",
+      "category": "lens-flare",
+      "width": 1344,
+      "height": 756,
+      "bytes": 15366,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-lens-flare-10-amber-corner-burst.png"
+    },
+    {
+      "file": "light-beams/fx-light-beams-02-top-right-rays.webp",
+      "category": "light-beams",
+      "width": 1344,
+      "height": 756,
+      "bytes": 15562,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-light-beams-02-top-right-rays.png"
+    },
+    {
+      "file": "light-beams/fx-light-beams-03-cool-blue-stage.webp",
+      "category": "light-beams",
+      "width": 1344,
+      "height": 756,
+      "bytes": 19042,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-light-beams-03-cool-blue-stage.png"
+    },
+    {
+      "file": "light-beams/fx-light-beams-04-wide-overhead-beam.webp",
+      "category": "light-beams",
+      "width": 1344,
+      "height": 756,
+      "bytes": 6016,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-light-beams-04-wide-overhead-beam.png"
+    },
+    {
+      "file": "light-beams/fx-light-beams-05-golden-sunset-shafts.webp",
+      "category": "light-beams",
+      "width": 1344,
+      "height": 756,
+      "bytes": 14394,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-light-beams-05-golden-sunset-shafts.png"
+    },
+    {
+      "file": "light-beams/fx-light-beams-06-twin-crossing-beams.webp",
+      "category": "light-beams",
+      "width": 1344,
+      "height": 756,
+      "bytes": 10266,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-light-beams-06-twin-crossing-beams.png"
+    },
+    {
+      "file": "light-beams/fx-light-beams-07-soft-projector-cone.webp",
+      "category": "light-beams",
+      "width": 1344,
+      "height": 756,
+      "bytes": 15954,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-light-beams-07-soft-projector-cone.png"
+    },
+    {
+      "file": "light-beams/fx-light-beams-08-fine-vertical-rays.webp",
+      "category": "light-beams",
+      "width": 1344,
+      "height": 756,
+      "bytes": 11604,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-light-beams-08-fine-vertical-rays.png"
+    },
+    {
+      "file": "light-beams/fx-light-beams-09-amber-spotlight-right.webp",
+      "category": "light-beams",
+      "width": 1344,
+      "height": 756,
+      "bytes": 12892,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-light-beams-09-amber-spotlight-right.png"
+    },
+    {
+      "file": "light-beams/fx-light-beams-10-subtle-hazy-fan.webp",
+      "category": "light-beams",
+      "width": 1344,
+      "height": 756,
+      "bytes": 9238,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-light-beams-10-subtle-hazy-fan.png"
+    },
+    {
+      "file": "light-leaks/fx-light-leaks-01-warm-vertical.webp",
+      "category": "light-leaks",
+      "width": 864,
+      "height": 1152,
+      "bytes": 10458,
+      "orientation": "portrait",
+      "aspects": [
+        "9:16"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": true,
+      "source": "pack-02/fx-light-leaks-01-warm-vertical.png"
+    },
+    {
+      "file": "light-leaks/fx-light-leaks-02-crimson-corner.webp",
+      "category": "light-leaks",
+      "width": 1344,
+      "height": 756,
+      "bytes": 16086,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-light-leaks-02-crimson-corner.png"
+    },
+    {
+      "file": "light-leaks/fx-light-leaks-03-golden-horizontal.webp",
+      "category": "light-leaks",
+      "width": 1344,
+      "height": 756,
+      "bytes": 12024,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-light-leaks-03-golden-horizontal.png"
+    },
+    {
+      "file": "light-leaks/fx-light-leaks-04-magenta-edge.webp",
+      "category": "light-leaks",
+      "width": 1344,
+      "height": 756,
+      "bytes": 9428,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-light-leaks-04-magenta-edge.png"
+    },
+    {
+      "file": "light-leaks/fx-light-leaks-05-dual-amber.webp",
+      "category": "light-leaks",
+      "width": 1344,
+      "height": 756,
+      "bytes": 12060,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": true,
+      "source": "pack-02/fx-light-leaks-05-dual-amber.png"
+    },
+    {
+      "file": "light-leaks/fx-light-leaks-06-cyan-flash.webp",
+      "category": "light-leaks",
+      "width": 1344,
+      "height": 756,
+      "bytes": 14952,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": true,
+      "source": "pack-02/fx-light-leaks-06-cyan-flash.png"
+    },
+    {
+      "file": "light-leaks/fx-light-leaks-07-soft-red-burn.webp",
+      "category": "light-leaks",
+      "width": 1344,
+      "height": 756,
+      "bytes": 13624,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-light-leaks-07-soft-red-burn.png"
+    },
+    {
+      "file": "light-leaks/fx-light-leaks-08-warm-flare-wash.webp",
+      "category": "light-leaks",
+      "width": 1344,
+      "height": 756,
+      "bytes": 13214,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-light-leaks-08-warm-flare-wash.png"
+    },
+    {
+      "file": "light-leaks/fx-light-leaks-09-emerald-tint.webp",
+      "category": "light-leaks",
+      "width": 1344,
+      "height": 756,
+      "bytes": 8378,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-light-leaks-09-emerald-tint.png"
+    },
+    {
+      "file": "light-leaks/fx-light-leaks-10-intense-white-amber.webp",
+      "category": "light-leaks",
+      "width": 1344,
+      "height": 756,
+      "bytes": 15098,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-light-leaks-10-intense-white-amber.png"
+    },
+    {
+      "file": "neon-lights/fx-neon-lights-02-electric-blue-wash.webp",
+      "category": "neon-lights",
+      "width": 1344,
+      "height": 756,
+      "bytes": 7628,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-neon-lights-02-electric-blue-wash.png"
+    },
+    {
+      "file": "neon-lights/fx-neon-lights-03-cyber-pink-right.webp",
+      "category": "neon-lights",
+      "width": 1344,
+      "height": 756,
+      "bytes": 8058,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-neon-lights-03-cyber-pink-right.png"
+    },
+    {
+      "file": "neon-lights/fx-neon-lights-04-purple-teal-split.webp",
+      "category": "neon-lights",
+      "width": 1344,
+      "height": 756,
+      "bytes": 8000,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-neon-lights-04-purple-teal-split.png"
+    },
+    {
+      "file": "neon-lights/fx-neon-lights-05-acid-green-edge.webp",
+      "category": "neon-lights",
+      "width": 1344,
+      "height": 756,
+      "bytes": 4286,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-neon-lights-05-acid-green-edge.png"
+    },
+    {
+      "file": "neon-lights/fx-neon-lights-06-red-blue-police.webp",
+      "category": "neon-lights",
+      "width": 1344,
+      "height": 756,
+      "bytes": 11474,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-neon-lights-06-red-blue-police.png"
+    },
+    {
+      "file": "neon-lights/fx-neon-lights-07-gold-magenta-haze.webp",
+      "category": "neon-lights",
+      "width": 1344,
+      "height": 756,
+      "bytes": 8790,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-neon-lights-07-gold-magenta-haze.png"
+    },
+    {
+      "file": "neon-lights/fx-neon-lights-08-cyan-horizontal-glow.webp",
+      "category": "neon-lights",
+      "width": 1344,
+      "height": 756,
+      "bytes": 7646,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-neon-lights-08-cyan-horizontal-glow.png"
+    },
+    {
+      "file": "neon-lights/fx-neon-lights-09-violet-corner-bleed.webp",
+      "category": "neon-lights",
+      "width": 1344,
+      "height": 756,
+      "bytes": 5810,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-neon-lights-09-violet-corner-bleed.png"
+    },
+    {
+      "file": "neon-lights/fx-neon-lights-10-orange-cyan-contrast.webp",
+      "category": "neon-lights",
+      "width": 1344,
+      "height": 756,
+      "bytes": 10022,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": true,
+      "source": "pack-02/fx-neon-lights-10-orange-cyan-contrast.png"
+    },
+    {
+      "file": "prism-reflections/fx-prism-reflections-02-left-spectrum.webp",
+      "category": "prism-reflections",
+      "width": 1344,
+      "height": 756,
+      "bytes": 8786,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-prism-reflections-02-left-spectrum.png"
+    },
+    {
+      "file": "prism-reflections/fx-prism-reflections-03-top-caustics.webp",
+      "category": "prism-reflections",
+      "width": 1344,
+      "height": 756,
+      "bytes": 22648,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-prism-reflections-03-top-caustics.png"
+    },
+    {
+      "file": "prism-reflections/fx-prism-reflections-04-chromatic-rings.webp",
+      "category": "prism-reflections",
+      "width": 1344,
+      "height": 756,
+      "bytes": 5494,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-prism-reflections-04-chromatic-rings.png"
+    },
+    {
+      "file": "prism-reflections/fx-prism-reflections-05-corner-refraction.webp",
+      "category": "prism-reflections",
+      "width": 1344,
+      "height": 756,
+      "bytes": 12684,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-prism-reflections-05-corner-refraction.png"
+    },
+    {
+      "file": "prism-reflections/fx-prism-reflections-06-pastel-prism.webp",
+      "category": "prism-reflections",
+      "width": 1344,
+      "height": 756,
+      "bytes": 12188,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": true,
+      "source": "pack-02/fx-prism-reflections-06-pastel-prism.png"
+    },
+    {
+      "file": "prism-reflections/fx-prism-reflections-07-glass-glint.webp",
+      "category": "prism-reflections",
+      "width": 1344,
+      "height": 756,
+      "bytes": 17606,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-prism-reflections-07-glass-glint.png"
+    },
+    {
+      "file": "prism-reflections/fx-prism-reflections-08-double-spectrum.webp",
+      "category": "prism-reflections",
+      "width": 1344,
+      "height": 756,
+      "bytes": 9258,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-prism-reflections-08-double-spectrum.png"
+    },
+    {
+      "file": "prism-reflections/fx-prism-reflections-09-blue-violet-caustic.webp",
+      "category": "prism-reflections",
+      "width": 1344,
+      "height": 756,
+      "bytes": 30214,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-prism-reflections-09-blue-violet-caustic.png"
+    },
+    {
+      "file": "prism-reflections/fx-prism-reflections-10-warm-spectral-edge.webp",
+      "category": "prism-reflections",
+      "width": 1344,
+      "height": 756,
+      "bytes": 5710,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-prism-reflections-10-warm-spectral-edge.png"
+    },
+    {
+      "file": "smoke-fog/fx-smoke-fog-02-left-wisp.webp",
+      "category": "smoke-fog",
+      "width": 1344,
+      "height": 756,
+      "bytes": 30150,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-smoke-fog-02-left-wisp.png"
+    },
+    {
+      "file": "smoke-fog/fx-smoke-fog-03-right-billow.webp",
+      "category": "smoke-fog",
+      "width": 1344,
+      "height": 756,
+      "bytes": 24980,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-smoke-fog-03-right-billow.png"
+    },
+    {
+      "file": "smoke-fog/fx-smoke-fog-04-ambient-haze.webp",
+      "category": "smoke-fog",
+      "width": 1344,
+      "height": 756,
+      "bytes": 12304,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-smoke-fog-04-ambient-haze.png"
+    },
+    {
+      "file": "smoke-fog/fx-smoke-fog-05-cool-blue-mist.webp",
+      "category": "smoke-fog",
+      "width": 1344,
+      "height": 756,
+      "bytes": 10994,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": true,
+      "source": "pack-02/fx-smoke-fog-05-cool-blue-mist.png"
+    },
+    {
+      "file": "smoke-fog/fx-smoke-fog-06-rising-spiral.webp",
+      "category": "smoke-fog",
+      "width": 1344,
+      "height": 756,
+      "bytes": 25530,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-smoke-fog-06-rising-spiral.png"
+    },
+    {
+      "file": "smoke-fog/fx-smoke-fog-07-dense-ground-fog.webp",
+      "category": "smoke-fog",
+      "width": 1344,
+      "height": 756,
+      "bytes": 23052,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": true,
+      "source": "pack-02/fx-smoke-fog-07-dense-ground-fog.png"
+    },
+    {
+      "file": "smoke-fog/fx-smoke-fog-08-warm-lit-vapor.webp",
+      "category": "smoke-fog",
+      "width": 1344,
+      "height": 756,
+      "bytes": 36156,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-smoke-fog-08-warm-lit-vapor.png"
+    },
+    {
+      "file": "smoke-fog/fx-smoke-fog-09-top-drift-cloud.webp",
+      "category": "smoke-fog",
+      "width": 1344,
+      "height": 756,
+      "bytes": 21340,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-smoke-fog-09-top-drift-cloud.png"
+    },
+    {
+      "file": "smoke-fog/fx-smoke-fog-10-corner-swirl.webp",
+      "category": "smoke-fog",
+      "width": 1344,
+      "height": 756,
+      "bytes": 43656,
+      "orientation": "landscape",
+      "aspects": [
+        "16:9"
+      ],
+      "blend": "screen",
+      "fit": "cover",
+      "edgeFade": false,
+      "source": "pack-02/fx-smoke-fog-10-corner-swirl.png"
+    }
+  ]
+}

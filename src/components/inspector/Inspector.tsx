@@ -41,7 +41,8 @@ import {
 import { OfflineBadge, PanelHeader, StartBadge, Toggle } from '../ui';
 import { ChoicesEditor } from './ChoicesEditor';
 import { FxPanel } from './FxPanel';
-import { fxLabel } from '../../lib/fx';
+import { effectLabel } from '../../lib/fx';
+import { useTexturePack } from '../../lib/texturePack';
 import { isGlTransition } from '../../lib/transitionsGl';
 import { ReadOnlyField, Section, Segmented, Slider } from './controls';
 import { OverlayInspector } from './OverlayInspector';
@@ -254,6 +255,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
   const transitionSelected = useMedia((s) => item !== null && item.overlapIn > 0 && s.selectedTransitionId === item.id);
   const focus = useMedia((s) => s.inspectorFocus);
   const selectedFxId = useMedia((s) => s.selectedFxId);
+  useTexturePack(); // texture effects are named once the pack manifest has loaded
   const fxSelected = item && item.fx.some((e) => e.id === selectedFxId) ? selectedFxId : null;
   const isStart = startClipId === clip.id;
   const trimmed = item ? item.inPoint > 0 || item.outPoint < clip.duration : false;
@@ -517,7 +519,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
                     e.id === fxSelected ? 'border-accent bg-accent/15 text-fg' : 'border-amber-300/25 bg-amber-300/10 text-amber-100 hover:border-amber-300/50'
                   }`}
                 >
-                  {fxLabel(e.kind)} · {formatTime(e.start)}–{formatTime(e.start + e.duration)}
+                  {effectLabel(e)} · {formatTime(e.start)}–{formatTime(e.start + e.duration)}
                 </button>
               ))}
             </div>

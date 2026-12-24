@@ -26,7 +26,8 @@ import { beginGesture, endGesture } from '../../store/history';
 import { useMedia } from '../../store/media';
 import { player, seekToTrimEdge, usePlayer } from '../../store/player';
 import { MIN_FX, transitionLabel, useProject, type ClipEffect, type Overlay } from '../../store/project';
-import { fxLabel } from '../../lib/fx';
+import { effectLabel } from '../../lib/fx';
+import { useTexturePack } from '../../lib/texturePack';
 import { Tooltip } from '../ui';
 import { ClipMenu } from './ClipMenu';
 
@@ -208,6 +209,7 @@ export function Timeline() {
 
   const lanes = useMemo(() => overlayLanes(overlays), [overlays]);
   const selectedFxId = useMedia((s) => s.selectedFxId);
+  useTexturePack(); // texture strips are named once the pack manifest has loaded
   const fxStrips = useMemo(
     () => layout.items.flatMap((item) => item.fx.map((e) => ({ item, e, id: e.id, start: item.start + e.start, end: item.start + e.start + e.duration }))),
     [layout],
@@ -614,7 +616,7 @@ export function Timeline() {
               const left = x(item.start + e.start);
               const width = Math.max(6, e.duration * pps);
               const laneH = (FX_H - 6) / fxLanes.count;
-              const name = fxLabel(e.kind);
+              const name = effectLabel(e);
               const dragging = reorder?.id === item.id;
               return (
                 <div

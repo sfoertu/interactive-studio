@@ -123,7 +123,21 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
    RGB Glitch, Flash, Film Grain and **Light Leak** (three drifting warm radial blobs, `mix-blend-mode: screen` in the
    monitor / `'screen'` composite in the export, `FxFrame.leak`, `leakStops`), plus the **Shader effects · WebGL** group:
    **Vintage Film** (pixi old-film port: sepia, vignette, scratches, noise; + frame weave and flicker), **Split Tone**
-   (own shader: shadow / highlight hues + balance), Bloom, Shockwave, Zoom Blur, CRT and Pixelate. Without WebGL,
+   (own shader: shadow / highlight hues + balance), Bloom, Shockwave, Zoom Blur, CRT and Pixelate, and the
+   **Light & texture** section: **Texture** (kind `texture`, `lib/texturePack.ts`) lays one still image of the
+   **Pack-02** set (`public/fx/pack-02/`, 88 WebPs ≤ 1920 px + `manifest.json`; tabs Light leaks, Lens flares, Light
+   beams, Bokeh, Particles, Prism, Neon, Smoke & fog, Film grain, Dust; originals stay in gitignored `assets/`) over the
+   picture. The manifest is the single source of each image's **blend** (`overlay` for the film-grain plates on a
+   mid-grey ground — contrast-boosted in the files to 6–10 levels of luma variation around their own mean, WebP q0.98, 04 fine-digital
+   luma-only so no colour blotches; `screen` for the rest), **edge fade** (`edgeFade`: masked out over 12 % of each side —
+   `EDGE_FADE_STOPS`, intersected with a wipe mask) and **orientation** (portrait images get a 9:16 badge and sort
+   first in 9:16 projects); every image is **cover-fitted** to the frame. The image is named by the optional
+   `ClipEffect.asset` (`pack-02/<file stem>`; persist stays v10); Motion (0–1) drifts and breathes screen images
+   (`inOutSine`, own direction per asset) and re-seats grain plates every 1/24 s, always scaled so no image edge
+   shows. `fxFrame` returns `FxFrame.textures` (above the leak glows); `FxTexture` draws each as its own blended
+   sibling, the compositor as a cover-fitted, masked layer with the same blend (export decodes the images first,
+   `loadTextureImages`). The manifest is fetched only when the library opens or a project uses a texture; an asset
+   it lacks is kept, drawn as nothing and labelled "Missing texture". Branching Preview draws textures too. Without WebGL,
    Vintage Film and Split Tone fall back to a CSS filter (`FxFrame.fallbackFilter`, also used by the export when the
    GL stage is missing). All timing comes from `lib/ease.ts`. Effect kinds this build does not know are kept in the
    data, drawn as nothing and labelled "Unavailable effect" (unknown transitions play as a crossfade). Shader GLSL is

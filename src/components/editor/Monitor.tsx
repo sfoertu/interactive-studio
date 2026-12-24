@@ -56,6 +56,7 @@ export function Monitor() {
   const areaRef = useRef<HTMLDivElement>(null);
   const box = useFitBox(areaRef, ratioOf(aspect));
   const fxHover = useMedia((s) => s.fxHover);
+  const fxHoverAsset = useMedia((s) => s.fxHoverAsset);
 
   let overlay: React.ReactNode = null;
   if (!hasClips) {
@@ -115,7 +116,7 @@ export function Monitor() {
         className="relative overflow-hidden rounded-lg bg-black ring-1 ring-line"
         style={{ width: box.width, height: box.height }}
       >
-        <SequenceVideo transport={player} previewFx={fxHover} />
+        <SequenceVideo transport={player} previewFx={fxHover} previewAsset={fxHoverAsset} />
         <OverlayLayer time={currentTime} width={box.width} height={box.height} />
         <button type="button" aria-label="Play or pause" className="absolute inset-0 z-[3] cursor-default" onClick={() => player.toggle()} tabIndex={-1} />
         {overlay && (

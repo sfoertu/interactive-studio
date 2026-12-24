@@ -1,6 +1,7 @@
 import { overlayVisible } from '../../components/editor/OverlayLayer';
 import { smoothstep } from '../ease';
-import { glScale, grainTileUrl, leakStops, type FxFrame, type glPasses } from '../fx';
+import { glScale, grainTileUrl, leakStops, textureTransform, type FxFrame, type glPasses } from '../fx';
+import { EDGE_FADE_STOPS, textureImage } from '../texturePack';
 import { LINE_HEIGHT, OVERLAY_FONT, REF_PX, layoutOverlayText, overlayAnimFrame, overlayFontAt, overlayPadding } from '../overlayText';
 import { effectsFilter, WIPE_DIRECTIONS, type TimelineItem } from '../sequence';
 import { clamp } from '../time';
@@ -311,6 +312,46 @@ export class Compositor {
       applyCssTransform(g, look.transform, W, H);
       g.globalAlpha = look.opacity;
       g.globalCompositeOperation = 'screen';
+      g.drawImage(this.tmp.c, 0, 0);
+      g.restore();
+    }
+
+    // 8) FxTexture: each texture-pack image cover-fitted and moved inside the frame, edge-faded and wipe-masked
+    //    (destination-in, one after the other = the monitor's intersected masks), then composited with its blend.
+    for (const t of fx.textures ?? []) {
+      const img = textureImage(t.asset);
+      if (!img || t.opacity <= 0) continue;
+      const lg = this.tmp.g;
+      lg.setTransform(1, 0, 0, 1, 0, 0);
+      lg.globalAlpha = 1;
+      lg.globalCompositeOperation = 'source-over';
+      lg.filter = 'none';
+      lg.clearRect(0, 0, W, H);
+      lg.save();
+      applyCssTransform(lg, textureTransform(t), W, H);
+      const s = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+      const iw = img.naturalWidth * s;
+      const ih = img.naturalHeight * s;
+      lg.drawImage(img, (W - iw) / 2, (H - ih) / 2, iw, ih);
+      lg.restore();
+      lg.globalCompositeOperation = 'destination-in';
+      if (t.edgeFade) {
+        for (const [x1, y1] of [[W, 0], [0, H]] as const) {
+          const grad = lg.createLinearGradient(0, 0, x1, y1);
+          for (const [o, a] of EDGE_FADE_STOPS) grad.addColorStop(o, `rgba(0,0,0,${a})`);
+          lg.fillStyle = grad;
+          lg.fillRect(0, 0, W, H);
+        }
+      }
+      if (mask) {
+        lg.fillStyle = wipeGradient(lg, mask.dir, mask.softness, mask.p, W, H);
+        lg.fillRect(0, 0, W, H);
+      }
+      lg.globalCompositeOperation = 'source-over';
+      g.save();
+      applyCssTransform(g, look.transform, W, H);
+      g.globalAlpha = look.opacity * t.opacity;
+      g.globalCompositeOperation = t.blend;
       g.drawImage(this.tmp.c, 0, 0);
       g.restore();
     }

@@ -143,6 +143,8 @@ export type FxKind =
   | 'kenBurns'
   | 'crashZoom'
   | 'lightLeak'
+  // A still image from a texture pack (public/fx/<pack>/), named by ClipEffect.asset
+  | 'texture'
   // WebGL shader effects (bloom … pixelate, vintageFilm ported from pixi-filters, MIT — see THIRD_PARTY_NOTICES.md;
   // splitTone is our own shader)
   | 'bloom'
@@ -165,6 +167,11 @@ export interface ClipEffect {
   /** 0–1; 0 shows the original picture. */
   intensity: number;
   params: Record<string, number>;
+  /**
+   * `texture` only: the pack asset id (`pack-02/fx-bokeh-06-large-soft-rose`, see lib/texturePack.ts). Optional, so
+   * persist stays v10; an id the pack does not have is kept and drawn as nothing.
+   */
+  asset?: string;
 }
 
 export const MIN_FX = 0.1;

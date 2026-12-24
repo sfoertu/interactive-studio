@@ -1,5 +1,6 @@
 import { Trash2, WandSparkles } from 'lucide-react';
-import { fxDef, fxLabel } from '../../lib/fx';
+import { effectLabel, fxDef } from '../../lib/fx';
+import { categoryLabel, textureMeta, useTexturePack } from '../../lib/texturePack';
 import type { TimelineItem } from '../../lib/sequence';
 import { formatTime, roundTenth } from '../../lib/time';
 import { useMedia } from '../../store/media';
@@ -13,9 +14,12 @@ export function FxPanel({ item, fxId }: { item: TimelineItem; fxId: string }) {
   const updateFx = useProject((s) => s.updateFx);
   const removeFx = useProject((s) => s.removeFx);
   const fx = item.fx.find((e) => e.id === fxId);
+  const pack = useTexturePack(fx?.kind === 'texture');
   if (!fx) return null;
   const def = fxDef(fx.kind); // undefined: a kind from a newer version (K-1)
-  const label = fxLabel(fx.kind);
+  const label = effectLabel(fx);
+  const texture = fx.kind === 'texture' ? textureMeta(fx.asset) : undefined;
+  const textureMissing = fx.kind === 'texture' && (pack.status === 'ready' || pack.status === 'error') && !texture;
   const maxDuration = Math.max(MIN_FX, roundTenth(item.length - fx.start));
 
   return (
@@ -42,6 +46,19 @@ export function FxPanel({ item, fxId }: { item: TimelineItem; fxId: string }) {
           {formatTime(item.start + fx.start)} → {formatTime(item.start + fx.start + fx.duration)}
         </span>
       </p>
+      {texture && (
+        <p data-testid="fx-texture-info" className="mb-4 text-[11px] text-fg-muted">
+          {categoryLabel(texture.category)} · {texture.blend === 'overlay' ? 'Overlay blend' : 'Screen blend'}
+          {texture.edgeFade ? ' · Soft edges' : ''}
+          {texture.portrait ? ' · Made for 9:16' : ''}
+        </p>
+      )}
+      {textureMissing && (
+        <p data-testid="fx-texture-missing" className="mb-4 rounded-md border border-line bg-raised/60 px-3 py-2 text-[12px] text-fg-muted">
+          This texture isn’t available in this version, so it isn’t shown or exported. You can still move it or remove
+          it.
+        </p>
+      )}
       {!def && (
         <p data-testid="fx-unavailable" className="mb-4 rounded-md border border-line bg-raised/60 px-3 py-2 text-[12px] text-fg-muted">
           This effect was added in a newer version of Interactive Studio. It stays in the project but isn’t shown or

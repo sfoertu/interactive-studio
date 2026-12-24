@@ -2,7 +2,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, Link2, Pause, Play, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { fxFrame, glPasses } from '../../lib/fx';
-import { cssId, FxDefs, FxOverlay, fxPicture } from '../editor/FxLayers';
+import { cssId, FxDefs, FxOverlay, fxPicture, FxTexture } from '../editor/FxLayers';
+import { usesTextures, useTexturePack } from '../../lib/texturePack';
 import { GlCanvas, useGl } from '../editor/GlCanvas';
 import { ratioOf, useFitBox } from '../../lib/hooks';
 import { clamp } from '../../lib/time';
@@ -325,6 +326,7 @@ function BranchingPreview() {
     return { k, c, r, u, opacity, fx: fxFrame(list, u, width), passes: glPasses(list, u) };
   });
   const gl = useGl(pictures.some((p) => p.passes.length > 0));
+  useTexturePack(pictures.some((p) => usesTextures(p.r?.fx)));
 
   return (
     <motion.div
@@ -377,6 +379,7 @@ function BranchingPreview() {
                   />
                 )}
                 <FxOverlay frame={fx} style={{ opacity, zIndex: z }} />
+                <FxTexture frame={fx} style={{ opacity, zIndex: z }} />
               </Fragment>
             );
           })}

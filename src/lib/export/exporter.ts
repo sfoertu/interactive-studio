@@ -4,6 +4,7 @@ import { Compositor } from '../render/compositor';
 import { fxDef, fxFrame, glPasses } from '../fx';
 import { computeFrame, fadeGain, sampleTime, transitionStyle, type TimelineItem, type TimelineLayout } from '../sequence';
 import { glTransitionFallbackFx, isGlTransition, withFallbackFx } from '../transitionsGl';
+import { loadTextureImages } from '../texturePack';
 import { clamp } from '../time';
 import type { AspectRatio, Overlay } from '../../store/project';
 
@@ -251,6 +252,9 @@ export async function exportMp4(input: ExportInput): Promise<ExportResult> {
     const gl = needsGl ? await loadGl() : null;
     const comp = new Compositor(W, H, gl);
     await comp.prepare(overlays);
+    // Texture-pack images are decoded before the first frame (the frame loop draws synchronously).
+    const textureIds = layout.items.flatMap((i) => i.fx.filter((e) => e.kind === 'texture' && e.asset).map((e) => e.asset as string));
+    if (textureIds.length) await loadTextureImages(textureIds);
     const frames = Math.max(1, Math.round(layout.total * EXPORT_FPS));
     for (let n = 0; n < frames; n++) {
       check(signal);
