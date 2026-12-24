@@ -13,3 +13,7 @@ dist/
 Thumbs.db
 .DS_Store
 *.log
+
+# Local-only material (owner decision): raw source images with unverified commercial terms; finished prototypes
+/assets/
+/prototypes/
