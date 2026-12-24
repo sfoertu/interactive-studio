@@ -78,25 +78,41 @@ export function FxLeak({ frame, style, testId }: { frame: FxFrame; style?: CSSPr
   );
 }
 
-/** Flash and grain layers drawn over a picture (they do not shake with it). */
+/**
+ * Flash and grain layers drawn over a picture (they do not shake with it). Siblings, each carrying `style`
+ * (transition transform, opacity, z-index, mask) — not children of a styled wrapper: a wrapper with opacity /
+ * transform / z-index is its own stacking context, and the grain's overlay blend would then blend with that empty
+ * wrapper instead of the picture (plain alpha-painted noise, unlike the exporter's overlay composite).
+ */
 export function FxOverlay({ frame, style, testId }: { frame: FxFrame; style?: CSSProperties; testId?: string }) {
   if (frame.flash <= 0 && !frame.grain) return null;
+  const base = typeof style?.opacity === 'number' ? style.opacity : 1;
   return (
-    <div className="pointer-events-none absolute inset-0" style={style} data-testid={testId}>
+    <>
       {frame.grain && frame.grain.opacity > 0 && (
         <div
           data-testid="fx-grain"
-          className="absolute inset-0"
+          data-layer={testId}
+          className="pointer-events-none absolute inset-0"
           style={{
+            ...style,
             backgroundImage: `url(${grainTileUrl()})`,
-            backgroundSize: `${128 * frame.grain.size}px`,
+            // Pixels of the frame width fxFrame was given (scaled with the frame, as the exporter draws it).
+            backgroundSize: `${frame.grain.size}px`,
             backgroundPosition: `${frame.grain.x}px ${frame.grain.y}px`,
             mixBlendMode: 'overlay',
-            opacity: frame.grain.opacity,
+            opacity: base * frame.grain.opacity,
           }}
         />
       )}
-      {frame.flash > 0 && <div data-testid="fx-flash" className="absolute inset-0 bg-white" style={{ opacity: frame.flash }} />}
-    </div>
+      {frame.flash > 0 && (
+        <div
+          data-testid="fx-flash"
+          data-layer={testId}
+          className="pointer-events-none absolute inset-0 bg-white"
+          style={{ ...style, opacity: base * frame.flash }}
+        />
+      )}
+    </>
   );
 }

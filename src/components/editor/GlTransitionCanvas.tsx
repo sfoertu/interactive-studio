@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { fxFrame, glPasses } from '../../lib/fx';
+import { fxFrame, glPasses, glScale } from '../../lib/fx';
 import type { TimelineItem, TransitionSettings } from '../../lib/sequence';
 import type { GlTransitionKind } from '../../lib/transitionsGl';
 import type { ClipEffect } from '../../store/project';
@@ -27,9 +27,6 @@ export function useCompositor(need: boolean): CompositorModule | null {
   }, [need, mod]);
   return mod;
 }
-
-/** Largest render width (px), as for the shader effects. */
-const MAX_W = 1280;
 
 export interface TransitionSide {
   item: TimelineItem;
@@ -67,7 +64,9 @@ export function GlTransitionCanvas({
   const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
   const cssW = box.clientWidth || 640;
   const cssH = box.clientHeight || 360;
-  const W = Math.max(2, Math.round(Math.min(MAX_W, cssW * dpr)));
+  // Device pixels, long side capped at GL_MAX_SIDE (a 9:16 phone at DPR 3 renders 720 × 1280, not 1170 × 2080).
+  const k = glScale(cssW * dpr, cssH * dpr);
+  const W = Math.max(2, Math.round(cssW * dpr * k));
   const H = Math.max(2, Math.round((W * cssH) / cssW));
 
   const draw = () => {

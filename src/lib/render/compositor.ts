@@ -1,6 +1,6 @@
 import { overlayVisible } from '../../components/editor/OverlayLayer';
 import { smoothstep } from '../ease';
-import { grainTileUrl, leakStops, type FxFrame, type glPasses } from '../fx';
+import { glScale, grainTileUrl, leakStops, type FxFrame, type glPasses } from '../fx';
 import { LINE_HEIGHT, OVERLAY_FONT, REF_PX, layoutOverlayText, overlayAnimFrame, overlayFontAt, overlayPadding } from '../overlayText';
 import { effectsFilter, WIPE_DIRECTIONS, type TimelineItem } from '../sequence';
 import { clamp } from '../time';
@@ -208,7 +208,7 @@ export class Compositor {
     if (passes.length && this.gl) {
       const stage = this.gl.getStage();
       if (stage) {
-        const scale = sw > 1280 ? 1280 / sw : 1;
+        const scale = glScale(sw, sh); // long side ≤ GL_MAX_SIDE, as the monitor's GlCanvas
         const w = Math.round(sw * scale);
         const h = Math.round(sh * scale);
         if (!this.glOut) this.glOut = document.createElement('canvas');
@@ -267,9 +267,9 @@ export class Compositor {
       if (fx.grain && fx.grain.opacity > 0 && this.grain?.naturalWidth) {
         const pat = g.createPattern(this.grain, 'repeat');
         if (pat) {
-          const size = 128 * fx.grain.size * (W / 1280);
-          const k = size / this.grain.naturalWidth;
-          pat.setTransform(new DOMMatrix([k, 0, 0, k, fx.grain.x * (W / 1280), fx.grain.y * (W / 1280)]));
+          // fxFrame gives the tile size and offset in pixels of W (the same numbers the monitor uses).
+          const k = fx.grain.size / this.grain.naturalWidth;
+          pat.setTransform(new DOMMatrix([k, 0, 0, k, fx.grain.x, fx.grain.y]));
           g.globalCompositeOperation = 'overlay';
           g.globalAlpha = look.opacity * fx.grain.opacity;
           g.fillStyle = pat;

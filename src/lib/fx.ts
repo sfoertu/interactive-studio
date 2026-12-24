@@ -30,6 +30,15 @@ export const drawsCss = (def: FxDef) => !def.gl || Boolean(def.css);
 /** Effects drawn with CSS transforms, SVG filters and overlays. */
 export const FX_KINDS: FxKind[] = ['zoomIn', 'kenBurns', 'crashZoom', 'shake', 'motionBlur', 'glitch', 'flash', 'grain', 'lightLeak'];
 /** Effects drawn with WebGL shaders (see src/lib/gl and THIRD_PARTY_NOTICES.md). */
+/**
+ * Longest side (px) a WebGL canvas renders at — monitor shader effects, shader transitions and the export's shader
+ * passes alike. Capping the long side (not only the width) keeps 9:16 on high-DPI phones at ≤ 1280 × 720 pixels
+ * (about 5–8 ms a frame for the transitions) instead of e.g. 1170 × 2080; 16:9 sizes are unchanged.
+ */
+export const GL_MAX_SIDE = 1280;
+/** Scale (≤ 1) that fits w × h inside GL_MAX_SIDE on its longest side. */
+export const glScale = (w: number, h: number) => Math.min(1, GL_MAX_SIDE / Math.max(w, h, 1));
+
 export const GL_FX_KINDS: FxKind[] = ['vintageFilm', 'splitTone', 'bloom', 'shockwave', 'zoomBlur', 'crt', 'pixelate'];
 export const ALL_FX_KINDS: FxKind[] = [...FX_KINDS, ...GL_FX_KINDS];
 
@@ -278,6 +287,11 @@ export interface FxFrame {
   glitch: { r: [number, number]; b: [number, number] } | null;
   /** White flash opacity 0–1. */
   flash: number;
+  /**
+   * Film grain: tile offset `x` / `y` and tile `size` in pixels of the frame width passed to fxFrame (the tile is
+   * 128 × size param px on a 1280 px wide frame, scaled with the frame), so the monitor and the export draw the same
+   * grain relative to the picture.
+   */
   grain: { opacity: number; x: number; y: number; size: number } | null;
   /** Light-leak glows, drawn over the picture with screen blending (null when none). */
   leak: LeakBlob[] | null;
@@ -434,7 +448,8 @@ export function fxFrame(effects: readonly ClipEffect[] | undefined, u: number, w
       }
       case 'grain': {
         const step = Math.floor(local * 24);
-        grain = { opacity: 0.55 * I * env, x: Math.floor(rand(step) * 256), y: Math.floor(rand(step + 7) * 256), size: param(e, 'size') };
+        const k = width / 1280;
+        grain = { opacity: 0.55 * I * env, x: Math.floor(rand(step) * 256) * k, y: Math.floor(rand(step + 7) * 256) * k, size: 128 * param(e, 'size') * k };
         brightness *= 1 + (rand(step + 3) - 0.5) * 0.12 * I * env;
         break;
       }

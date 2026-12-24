@@ -200,7 +200,7 @@ Aralıklar, aynı noktanın ayrı çalıştırmalarda verdiği değerler. Ölç�
 3. Light Streaks'teki noktalı / gürültülü görünüm Dalga 3'te (K-5) Pack-02'deki lens flare / ışık çizgisi
    varlıklarıyla birlikte yeniden incelenecek.
 
-### 6.2 Stage 6 — Export kare zamanlaması düzeltmesi ve parite ölçümü (23 Aralık 2026, owner onayı bekliyor)
+### 6.2 Stage 6 — Export kare zamanlaması düzeltmesi ve parite ölçümü (23 Aralık 2026, owner onaylı, commit `24275fb`)
 
 **Değişiklik:**
 - `sequence.ts`: `SAMPLE_EPSILON = 0.001` ve `sampleTime(item, t)` eklendi. Değer `localTime + 1 ms`, sınırlar
@@ -256,7 +256,7 @@ Aralıklar, aynı noktanın ayrı çalıştırmalarda verdiği değerler. Ölç�
    - Düzeltme önerisi: uzun kenarı (ya da piksel sayısını, ≤ 0.92 Mpx) sınırlamak.
    - Ölçüm başsız tarayıcıda yapıldı; gerçek telefonda doğrulanmadı.
 
-**Eşik önerisi** (owner kararı bekliyor; ölçülen en düşük değerin ~1–3 dB altı):
+**Eşikler** (owner tarafından kabul edildi, 23 Aralık 2026; ölçülen en düşük değerin ~1–3 dB altı):
 - Efektsiz kare: `psnr ≥ 40`.
 - Kamera / geçiş / WebGL efektli kare: `psnrLow ≥ 32` (ölçülen 32.9–37.1). Tam PSNR, ince ayrıntılı yeniden
   örnekleme farkı yüzünden 28–32 dB'de kalıyor; bu bir zamanlama hatası değil.
@@ -265,6 +265,39 @@ Aralıklar, aynı noktanın ayrı çalıştırmalarda verdiği değerler. Ölç�
   `psnrLow ≥ 32`.
 - Her vakada: `repeats = 0` ve `scan` en iyi k = 0.
 - 35 dB tek eşik olarak efektli karelerde tam PSNR için tutmuyor. `psnrLow` için ise vintage ve zoom'da tutuyor.
+
+### 6.3 Stage 6 takip paketi — Film Grain paritesi ve telefon tuval sınırı (23 Aralık 2026, commit edilmedi)
+
+**Film Grain:** iki ayrı hata vardı; ikisi de HEAD'de de mevcuttu.
+1. **Boyut:** `fxFrame` artık grain dokusunun boyutunu ve kaymasını, kendisine verilen kare genişliğinin pikselleri
+   cinsinden veriyor (1280 px'lik karede `128 × size`). `FxLayers` ve `compositor` aynı sayıları kullanıyor;
+   compositor'daki ayrı `× W/1280` ölçeği kaldırıldı.
+2. **Karışım (asıl neden):** `FxOverlay`, grain'i stil verilmiş bir sarmalayıcının (opacity / transform / z-index)
+   içinde çiziyordu. Bu sarmalayıcı ayrı bir yığın bağlamı (stacking context) oluşturduğu için `mix-blend-mode:
+   overlay` boş sarmalayıcıyla karışıyor, grain resmin üstüne düz boyanıyordu: siyahlar griye dönüyor, renkler
+   soluyordu. Artık grain ve flash, stili kendileri taşıyan kardeş öğeler (`FxLeak` gibi).
+
+| Film Grain noktası | psnr | psnrLow | meanAbs | scan en iyi k |
+|---|---|---|---|---|
+| Öncesi | 14.4 | 19.6 | 40.1 | belirsiz (düz) |
+| Yalnız boyut düzeltmesi | 17.5 | 20.3 | 26.4 | 0 |
+| Boyut + karışım (3 çalıştırma) | 22.8–22.9 | **32.09–32.22** | 13.9 | **0** |
+
+- `psnrLow ≥ 32` eşiği sağlanıyor, ama pay yalnızca 0.1–0.2 dB.
+- Tam PSNR'ın düşük kalması beklenen bir durum: piksel düzeyindeki rastgele gürültü H.264'te birebir korunamaz.
+- Temel vaka değişmedi (45.89 dB efektsiz son, repeats 0).
+
+**Telefon dikey tuval sınırı:**
+- `fx.ts`'e `GL_MAX_SIDE = 1280` ve `glScale(w, h)` eklendi: uzun kenar ≤ 1280.
+- Kullanıldığı yerler: `GlCanvas` (monitör shader efektleri), `GlTransitionCanvas` (shader geçişleri) ve
+  `compositor`'ın shader pass'leri (export ile aynı kural, parite için).
+- 16:9 boyutlar değişmedi.
+- Emüle edilmiş telefonda (390×844, DPR 3, 9:16, 1080×1920 kaynak) efekt tuvali 1080×1920 yerine 720×1280
+  (0.92 Mpx). Tam ekran Preview'da geçiş tuvali 1170×2080 yerine 720×1280. Bu boyutta ölçülen süre 5.4–6.7 ms.
+- Gerçek telefonda doğrulanmadı.
+
+**Testler:** 2 yeni birim testi (grain ölçeği, `glScale`); 255/255. Typecheck, build, licenses ve smoke 15/15
+geçiyor.
 
 ## 7. Riskler
 

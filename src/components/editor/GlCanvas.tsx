@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import type { GlPass } from '../../lib/fx';
+import { glScale, type GlPass } from '../../lib/fx';
 
 type StageModule = typeof import('../../lib/gl/stage');
 
@@ -25,9 +25,6 @@ export function useGl(need: boolean): StageModule | null {
   }, [need, mod]);
   return mod;
 }
-
-/** Largest render width (px); smaller sources render at their own size. */
-const MAX_W = 1280;
 
 /**
  * A 2D canvas showing `getSource()` through shader `passes`. Redraws on every render (the playhead moves
@@ -56,7 +53,8 @@ export function GlCanvas({
   const ref = useRef<HTMLCanvasElement>(null);
   const passesRef = useRef(passes);
   passesRef.current = passes;
-  const scale = size.w > MAX_W ? MAX_W / size.w : 1;
+  // Long side capped at GL_MAX_SIDE, as the exporter does (smaller sources render at their own size).
+  const scale = glScale(size.w, size.h);
   const w = Math.max(1, Math.round(size.w * scale));
   const h = Math.max(1, Math.round(size.h * scale));
 

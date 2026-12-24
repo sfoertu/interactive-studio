@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ClipEffect, FxKind } from '../store/project';
-import { defaultParams, drawsCss, EMPTY_FRAME, FX_LIBRARY, fxDef, fxFrame, fxLabel, glPasses, hsl, isKnownFx, leakStops, UNKNOWN_FX_LABEL } from './fx';
+import { defaultParams, drawsCss, EMPTY_FRAME, FX_LIBRARY, fxDef, fxFrame, fxLabel, GL_MAX_SIDE, glPasses, glScale, hsl, isKnownFx, leakStops, UNKNOWN_FX_LABEL } from './fx';
 
 const fx = (kind: FxKind, extra: Partial<ClipEffect> = {}): ClipEffect => ({
   id: kind,
@@ -55,6 +55,34 @@ describe('fxFrame', () => {
       const passes = glPasses([fx(kind)], 1.3);
       expect(passes.length > 0, kind).toBe(Boolean(FX_LIBRARY[kind].gl));
     }
+  });
+});
+
+describe('Film Grain (monitor ↔ export parity)', () => {
+  it('gives the tile size and offset in pixels of the frame width, so every size draws the same grain', () => {
+    const e = [fx('grain', { params: { size: 2 } })];
+    const at1280 = fxFrame(e, 2, 1280).grain!;
+    expect(at1280.size).toBe(256);
+    for (const w of [360, 848, 1920]) {
+      const g = fxFrame(e, 2, w).grain!;
+      const k = w / 1280;
+      expect(g.size).toBeCloseTo(at1280.size * k, 9);
+      expect(g.x).toBeCloseTo(at1280.x * k, 9);
+      expect(g.y).toBeCloseTo(at1280.y * k, 9);
+      expect(g.opacity).toBe(at1280.opacity);
+    }
+  });
+});
+
+describe('WebGL canvas size cap (glScale)', () => {
+  it('caps the long side at GL_MAX_SIDE, so 9:16 phones stay at ≤ 1280 × 720 pixels and 16:9 is unchanged', () => {
+    expect(GL_MAX_SIDE).toBe(1280);
+    expect(glScale(1920, 1080) * 1920).toBeCloseTo(1280, 9); // 16:9 source: same as the old width cap
+    expect(glScale(1170, 2080) * 2080).toBeCloseTo(1280, 9); // 9:16 at DPR 3 → 720 × 1280
+    expect(Math.round(glScale(1170, 2080) * 1170)).toBe(720);
+    expect(glScale(1080, 1920) * 1080 * glScale(1080, 1920) * 1920).toBeLessThanOrEqual(1280 * 720 + 1);
+    expect(glScale(640, 360)).toBe(1); // small sizes render at their own size
+    expect(glScale(0, 0)).toBe(1);
   });
 });
 
