@@ -25,8 +25,8 @@ import { clamp, formatTime, roundTenth } from '../../lib/time';
 import { beginGesture, endGesture } from '../../store/history';
 import { useMedia } from '../../store/media';
 import { player, seekToTrimEdge, usePlayer } from '../../store/player';
-import { MIN_FX, TRANSITION_LABELS, useProject, type ClipEffect, type Overlay } from '../../store/project';
-import { FX_LIBRARY } from '../../lib/fx';
+import { MIN_FX, transitionLabel, useProject, type ClipEffect, type Overlay } from '../../store/project';
+import { fxLabel } from '../../lib/fx';
 import { Tooltip } from '../ui';
 import { ClipMenu } from './ClipMenu';
 
@@ -37,7 +37,7 @@ const PAD = 28;
 const RULER_H = 44;
 /** Overlay track (titles, subtitles, logos) above V1. */
 const OV_H = 40;
-/** Effect strips (Zoom In, Camera Shake…) of the clips below. */
+/** Effect strips (Slow Push, Camera Shake…) of the clips below. */
 const FX_H = 32;
 const V1_TOP = RULER_H + OV_H + FX_H;
 const V1_H = 84;
@@ -614,7 +614,7 @@ export function Timeline() {
               const left = x(item.start + e.start);
               const width = Math.max(6, e.duration * pps);
               const laneH = (FX_H - 6) / fxLanes.count;
-              const name = FX_LIBRARY[e.kind].label;
+              const name = fxLabel(e.kind);
               const dragging = reorder?.id === item.id;
               return (
                 <div
@@ -733,7 +733,7 @@ export function Timeline() {
             })}
             {crossfades.map((item) => {
               const isSel = item.id === selectedTransitionId && item.id === selectedItemId;
-              const name = TRANSITION_LABELS[item.transitionKind];
+              const name = transitionLabel(item.transitionKind);
               return (
                 <div
                   key={`xf-${item.id}`}
@@ -878,7 +878,7 @@ export function Timeline() {
                 }`}
                 style={{ left, width: XF_LABEL_W, height: XF_LABEL_H, top: V1_TOP + V1_H - 10 - XF_LABEL_H - 4 }}
               >
-                {item.transitionKind === 'wipe' ? 'Wipe' : TRANSITION_LABELS[item.transitionKind]} · {item.overlapIn.toFixed(1)} s
+                {item.transitionKind === 'wipe' ? 'Wipe' : transitionLabel(item.transitionKind)} · {item.overlapIn.toFixed(1)} s
               </button>
             );
           })}

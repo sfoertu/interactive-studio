@@ -1,5 +1,5 @@
 import { Trash2, WandSparkles } from 'lucide-react';
-import { FX_LIBRARY } from '../../lib/fx';
+import { fxDef, fxLabel } from '../../lib/fx';
 import type { TimelineItem } from '../../lib/sequence';
 import { formatTime, roundTenth } from '../../lib/time';
 import { useMedia } from '../../store/media';
@@ -14,17 +14,18 @@ export function FxPanel({ item, fxId }: { item: TimelineItem; fxId: string }) {
   const removeFx = useProject((s) => s.removeFx);
   const fx = item.fx.find((e) => e.id === fxId);
   if (!fx) return null;
-  const def = FX_LIBRARY[fx.kind];
+  const def = fxDef(fx.kind); // undefined: a kind from a newer version (K-1)
+  const label = fxLabel(fx.kind);
   const maxDuration = Math.max(MIN_FX, roundTenth(item.length - fx.start));
 
   return (
     <section data-testid="fx-inspector" className="border-b border-line bg-amber-300/[0.05] px-4 py-4">
       <div className="mb-1 flex items-center gap-2">
         <WandSparkles className="size-4 text-amber-300" strokeWidth={1.75} />
-        <h3 className="text-[13px] font-semibold text-fg">{def.label}</h3>
+        <h3 className="text-[13px] font-semibold text-fg">{label}</h3>
         <button
           type="button"
-          aria-label={`Remove ${def.label}`}
+          aria-label={`Remove ${label}`}
           title="Remove the effect (the clip stays)"
           onClick={() => {
             removeFx(item.id, fx.id);
@@ -41,17 +42,25 @@ export function FxPanel({ item, fxId }: { item: TimelineItem; fxId: string }) {
           {formatTime(item.start + fx.start)} → {formatTime(item.start + fx.start + fx.duration)}
         </span>
       </p>
+      {!def && (
+        <p data-testid="fx-unavailable" className="mb-4 rounded-md border border-line bg-raised/60 px-3 py-2 text-[12px] text-fg-muted">
+          This effect was added in a newer version of Interactive Studio. It stays in the project but isn’t shown or
+          exported here. You can still move it or remove it.
+        </p>
+      )}
 
       <div className="flex flex-col gap-4">
-        <Slider
-          label="Intensity"
-          value={Math.round(fx.intensity * 100)}
-          min={0}
-          max={100}
-          step={1}
-          display={`${Math.round(fx.intensity * 100)}%`}
-          onChange={(v) => updateFx(item.id, fx.id, { intensity: v / 100 })}
-        />
+        {def && (
+          <Slider
+            label="Intensity"
+            value={Math.round(fx.intensity * 100)}
+            min={0}
+            max={100}
+            step={1}
+            display={`${Math.round(fx.intensity * 100)}%`}
+            onChange={(v) => updateFx(item.id, fx.id, { intensity: v / 100 })}
+          />
+        )}
         <div className="grid grid-cols-2 gap-3">
           <label className="flex flex-col gap-1.5">
             <span className="text-[11px] font-medium text-fg-muted">Start (in clip)</span>
@@ -79,7 +88,7 @@ export function FxPanel({ item, fxId }: { item: TimelineItem; fxId: string }) {
           display={`${fx.duration.toFixed(1)} s`}
           onChange={(v) => updateFx(item.id, fx.id, { duration: v })}
         />
-        {def.params.map((p) => {
+        {def?.params.map((p) => {
           const value = fx.params[p.key] ?? p.default;
           return (
             <Slider

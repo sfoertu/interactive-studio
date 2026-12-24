@@ -1,10 +1,11 @@
-import { Captions, Clock, Image as ImageIcon, Move, Palette, Trash2, Type } from 'lucide-react';
+import { Captions, Clock, Image as ImageIcon, Move, Palette, Sparkles, Trash2, Type } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { getLayout } from '../../lib/sequence';
 import { clamp, roundTenth } from '../../lib/time';
 import { beginGesture, endGesture } from '../../store/history';
 import { player } from '../../store/player';
-import { useProject, type Overlay } from '../../store/project';
+import { ANIM_DURATION_MAX, ANIM_DURATION_MIN, TEXT_ANIM_KINDS, TEXT_ANIMS, isKnownTextAnim } from '../../lib/overlayText';
+import { useProject, type Overlay, type TextAnimKind } from '../../store/project';
 import { Section, Slider } from './controls';
 import { TimeInput } from './TimeInput';
 
@@ -49,6 +50,76 @@ function useFocusGesture() {
       endGesture();
     },
   };
+}
+
+const ANIM_OPTIONS: { value: TextAnimKind | null; label: string }[] = [
+  { value: null, label: 'None' },
+  ...TEXT_ANIM_KINDS.map((k) => ({ value: k, label: TEXT_ANIMS[k].label })),
+];
+
+/** Entrance / exit text animation (optional `overlay.animation`; drawn the same in the export). */
+function AnimationSection({ overlay, set }: { overlay: Overlay; set: (patch: Partial<Omit<Overlay, 'id'>>) => void }) {
+  const anim = overlay.animation;
+  const inK = isKnownTextAnim(anim?.in) ? anim.in : null;
+  const outK = isKnownTextAnim(anim?.out) ? anim.out : null;
+  const unknown = (anim?.in !== undefined && !inK) || (anim?.out !== undefined && !outK);
+  const unit = TEXT_ANIMS[inK ?? outK ?? 'maskReveal'];
+  const duration = anim?.duration ?? unit.duration;
+  const patch = (p: Partial<NonNullable<Overlay['animation']>>) => {
+    // Read the stored value, not the rendered one, so quick successive clicks build on each other.
+    const current = useProject.getState().overlays.find((o) => o.id === overlay.id)?.animation;
+    const next = { ...current, ...p };
+    for (const key of ['in', 'out', 'duration'] as const) if (next[key] === undefined) delete next[key];
+    set({ animation: next.in || next.out ? next : undefined });
+  };
+  const row = (label: string, value: TextAnimKind | null, key: 'in' | 'out') => (
+    <div>
+      <p className="mb-1.5 text-[11px] font-medium text-fg-muted">{label}</p>
+      <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={`${label} animation`}>
+        {ANIM_OPTIONS.map((opt) => {
+          const active = value === opt.value;
+          return (
+            <button
+              key={opt.label}
+              type="button"
+              aria-pressed={active}
+              data-testid={`overlay-anim-${key}-${opt.value ?? 'none'}`}
+              title={opt.value ? TEXT_ANIMS[opt.value].note : 'No animation'}
+              onClick={() => patch({ [key]: opt.value ?? undefined })}
+              className={`h-8 rounded-lg border text-[12px] font-medium transition-colors ${
+                active ? 'border-accent bg-accent/15 text-fg' : 'border-line text-fg-muted hover:border-line-strong hover:text-fg'
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+  return (
+    <Section icon={Sparkles} title="Animation">
+      <div className="flex flex-col gap-3">
+        {row('Entrance', inK, 'in')}
+        {row('Exit', outK, 'out')}
+        <Slider
+          label={unit.unit === 'line' ? 'Time per line' : 'Time per word'}
+          value={duration}
+          min={ANIM_DURATION_MIN}
+          max={ANIM_DURATION_MAX}
+          step={0.05}
+          display={`${duration.toFixed(2)} s`}
+          disabled={!inK && !outK}
+          onChange={(d) => patch({ duration: d })}
+        />
+      </div>
+      {unknown && (
+        <p className="mt-2 text-[11px] text-fg-subtle" data-testid="overlay-anim-unavailable">
+          Unavailable animation: made with a newer version, shown without it.
+        </p>
+      )}
+    </Section>
+  );
 }
 
 /** Inspector for a title, subtitle or logo on the overlay track. */
@@ -140,6 +211,8 @@ export function OverlayInspector({ id }: { id: string }) {
           </div>
         </Section>
       )}
+
+      {isText && <AnimationSection overlay={overlay} set={set} />}
 
       {isText && (
         <Section icon={Palette} title="Color">

@@ -1,13 +1,18 @@
 import type { CSSProperties } from 'react';
-import { grainTileUrl, type FxFrame } from '../../lib/fx';
+import { grainTileUrl, leakStops, type FxFrame } from '../../lib/fx';
 
 /** Makes a React id usable inside url(#…). */
 export const cssId = (id: string) => id.replace(/[^a-zA-Z0-9_-]/g, '');
 
-/** Transform and filter of a picture with its effects (on top of an optional transition transform / colour filter). */
-export function fxPicture(frame: FxFrame, id: string, base: { transform?: string; filter?: string } = {}) {
+/**
+ * Transform and filter of a picture with its effects (on top of an optional transition transform / colour filter).
+ * `shaderOff`: the shader passes are not drawing this picture (no WebGL, or not loaded yet), so the shader effects'
+ * CSS stand-in (`frame.fallbackFilter`) is applied — the exporter does the same in the same case.
+ */
+export function fxPicture(frame: FxFrame, id: string, base: { transform?: string; filter?: string } = {}, shaderOff = false) {
   const transform = [base.transform, frame.transform].filter(Boolean).join(' ') || undefined;
   const filters = [base.filter];
+  if (shaderOff && frame.fallbackFilter) filters.push(frame.fallbackFilter);
   if (frame.blur) filters.push(`url(#${id}-blur)`);
   if (frame.glitch) filters.push(`url(#${id}-glitch)`);
   if (frame.brightness !== 1) filters.push(`brightness(${frame.brightness.toFixed(3)})`);
@@ -23,7 +28,9 @@ export function FxDefs({ id, frame }: { id: string; frame: FxFrame }) {
     <svg width="0" height="0" className="pointer-events-none absolute" aria-hidden style={{ position: 'absolute' }}>
       <defs>
         {frame.blur && (
-          <filter id={`${id}-blur`} x="-10%" y="-10%" width="120%" height="120%" colorInterpolationFilters="sRGB">
+          // Clipped to the frame, as the export's blur (its picture canvas is the frame): what spreads past an
+          // edge is dropped in both, which matters once a slide or Whip Pan moves the blurred edge into view.
+          <filter id={`${id}-blur`} x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
             <feGaussianBlur stdDeviation={`${frame.blur.x.toFixed(2)} ${frame.blur.y.toFixed(2)}`} />
           </filter>
         )}
@@ -40,6 +47,34 @@ export function FxDefs({ id, frame }: { id: string; frame: FxFrame }) {
         )}
       </defs>
     </svg>
+  );
+}
+
+/**
+ * Light-leak glows over a picture. The whole layer is blended with `screen` onto what is below it (the glows
+ * themselves combine normally inside it) — the exporter draws them into a layer and composites it with
+ * globalCompositeOperation 'screen'. Each glow is a square of side 2r × frame width centred on its point,
+ * filled with a radial gradient to its closest side: the same circle as the canvas gradient.
+ */
+export function FxLeak({ frame, style, testId }: { frame: FxFrame; style?: CSSProperties; testId?: string }) {
+  if (!frame.leak?.some((b) => b.alpha > 0)) return null;
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{ ...style, mixBlendMode: 'screen' }} data-testid={testId}>
+      {frame.leak.map((b, i) => (
+        <div
+          key={i}
+          data-testid="fx-leak-glow"
+          className="absolute aspect-square"
+          style={{
+            left: `${(b.x * 100).toFixed(3)}%`,
+            top: `${(b.y * 100).toFixed(3)}%`,
+            width: `${(2 * b.r * 100).toFixed(3)}%`,
+            transform: 'translate(-50%, -50%)',
+            background: `radial-gradient(circle closest-side, ${leakStops(b).map(([o, c]) => `${c} ${(o * 100).toFixed(1)}%`).join(', ')})`,
+          }}
+        />
+      ))}
+    </div>
   );
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ClipEffect, FxKind } from '../store/project';
-import { defaultParams, EMPTY_FRAME, FX_LIBRARY, fxFrame } from './fx';
+import { defaultParams, drawsCss, EMPTY_FRAME, FX_LIBRARY, fxDef, fxFrame, fxLabel, glPasses, hsl, isKnownFx, leakStops, UNKNOWN_FX_LABEL } from './fx';
 
 const fx = (kind: FxKind, extra: Partial<ClipEffect> = {}): ClipEffect => ({
   id: kind,
@@ -12,8 +12,10 @@ const fx = (kind: FxKind, extra: Partial<ClipEffect> = {}): ClipEffect => ({
   ...extra,
 });
 
-const CSS_KINDS = (Object.keys(FX_LIBRARY) as FxKind[]).filter((k) => !FX_LIBRARY[k].gl);
-const GL_KINDS = (Object.keys(FX_LIBRARY) as FxKind[]).filter((k) => FX_LIBRARY[k].gl);
+/** Effects that change the picture in fxFrame (CSS, and shader effects with a CSS part). */
+const CSS_KINDS = (Object.keys(FX_LIBRARY) as FxKind[]).filter((k) => drawsCss(FX_LIBRARY[k]));
+/** Effects drawn only by the WebGL stage. */
+const GL_ONLY = (Object.keys(FX_LIBRARY) as FxKind[]).filter((k) => !drawsCss(FX_LIBRARY[k]));
 
 describe('fxFrame', () => {
   it('is a pure function of clip time (Play, scrubbing and export agree)', () => {
@@ -36,15 +38,170 @@ describe('fxFrame', () => {
   it('every CSS effect changes the picture mid-way', () => {
     for (const kind of CSS_KINDS) {
       const f = fxFrame([fx(kind)], 2.02, 1920);
-      const changed = f.transform !== '' || f.brightness !== 1 || f.blur !== null || f.glitch !== null || f.flash > 0 || f.grain !== null;
+      const changed = f.transform !== '' || f.brightness !== 1 || f.blur !== null || f.glitch !== null || f.flash > 0 || f.grain !== null || f.leak !== null;
       expect(changed, kind).toBe(true);
     }
   });
 
-  it('shader effects are listed as active but drawn by the WebGL stage, not CSS', () => {
-    expect(GL_KINDS.length).toBeGreaterThan(0);
-    const f = fxFrame(GL_KINDS.map((k) => fx(k)), 2, 1920);
-    expect(f.active).toEqual(GL_KINDS);
-    expect({ ...f, active: [] }).toEqual(EMPTY_FRAME);
+  it('shader-only effects are listed as active but drawn by the WebGL stage, not CSS', () => {
+    expect(GL_ONLY.length).toBeGreaterThan(0);
+    const f = fxFrame(GL_ONLY.map((k) => fx(k)), 2, 1920);
+    expect(f.active).toEqual(GL_ONLY);
+    expect({ ...f, active: [], fallbackFilter: '' }).toEqual(EMPTY_FRAME);
+  });
+
+  it('every shader effect produces a pass mid-way, every CSS-only effect none', () => {
+    for (const kind of Object.keys(FX_LIBRARY) as FxKind[]) {
+      const passes = glPasses([fx(kind)], 1.3);
+      expect(passes.length > 0, kind).toBe(Boolean(FX_LIBRARY[kind].gl));
+    }
+  });
+});
+
+describe('unknown effect kinds from a newer version (K-1)', () => {
+  const unknown = { id: 'u', kind: 'futureGlow' as FxKind, start: 1, duration: 2, intensity: 1, params: { hue: 0.3 } };
+
+  it('are recognised, labelled and never drawn', () => {
+    expect(isKnownFx('futureGlow')).toBe(false);
+    expect(isKnownFx('toString')).toBe(false);
+    expect(isKnownFx('flash')).toBe(true);
+    expect(fxDef('futureGlow')).toBeUndefined();
+    expect(fxLabel('futureGlow')).toBe(UNKNOWN_FX_LABEL);
+    expect(fxLabel('flash')).toBe('Flash');
+    for (const u of [0.5, 1, 1.5, 2.99]) {
+      expect(fxFrame([unknown], u, 1920)).toEqual({ ...EMPTY_FRAME, active: [] });
+      expect(glPasses([unknown], u)).toEqual([]);
+    }
+  });
+
+  it('do not change the known effects next to them', () => {
+    const known = [fx('flash'), fx('shake'), fx('bloom')];
+    for (const u of [1.1, 1.6, 2.4]) {
+      expect(fxFrame([unknown, ...known], u, 1920)).toEqual(fxFrame(known, u, 1920));
+      expect(glPasses([...known, unknown], u)).toEqual(glPasses(known, u));
+    }
+  });
+});
+
+/** Parses the scale / translate of an fxFrame transform. */
+const parseT = (t: string) => ({
+  scale: Number(t.match(/scale\(([-\d.]+)\)/)?.[1] ?? 1),
+  tx: Number(t.match(/translate\(([-\d.]+)%, ([-\d.]+)%\)/)?.[1] ?? 0),
+  ty: Number(t.match(/translate\(([-\d.]+)%, ([-\d.]+)%\)/)?.[2] ?? 0),
+});
+
+describe('Slow Push (Zoom In)', () => {
+  const legacy = (p: number) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2);
+  it('with its default settings gives exactly the frames Zoom In always gave', () => {
+    const oldStyle = fx('zoomIn', { params: { endScale: 1.4 } }); // stored before Direction / Curve existed
+    for (let u = 1; u < 3; u += 0.037) {
+      const expected = `scale(${(1 + 0.4 * 1 * legacy((u - 1) / 2)).toFixed(4)})`;
+      expect(fxFrame([oldStyle], u, 1920).transform || 'scale(1.0000)').toBe(expected);
+      expect(fxFrame([fx('zoomIn')], u, 1920)).toEqual(fxFrame([oldStyle], u, 1920));
+    }
+  });
+  it('Pull out starts at the end scale and ends at 1; every curve starts and ends in the same place', () => {
+    const out = fx('zoomIn', { params: { endScale: 1.4, direction: 1, curve: 0 } });
+    expect(parseT(fxFrame([out], 1, 1920).transform).scale).toBeCloseTo(1.4, 4);
+    expect(parseT(fxFrame([out], 2.9999, 1920).transform).scale).toBeCloseTo(1, 3);
+    for (let curve = 0; curve < 4; curve++) {
+      const f = fx('zoomIn', { params: { endScale: 1.4, direction: 0, curve } });
+      expect(parseT(fxFrame([f], 1, 1920).transform).scale).toBeCloseTo(1, 4);
+      expect(parseT(fxFrame([f], 2.9999, 1920).transform).scale).toBeCloseTo(1.4, 3);
+    }
+  });
+});
+
+describe('Ken Burns', () => {
+  it('never shows the picture edges: scale ≥ 1 + 2 |translate| on both axes, for every setting', () => {
+    for (let dir = 0; dir < 8; dir++)
+      for (const pan of [0, 2, 4, 8])
+        for (const zoom of [1, 1.08, 1.25])
+          for (const intensity of [0.3, 1])
+            for (let u = 1; u < 3; u += 0.07) {
+              const t = parseT(fxFrame([fx('kenBurns', { intensity, params: { zoom, pan, direction: dir } })], u, 1920).transform);
+              const need = 1 + (2 * Math.max(Math.abs(t.tx), Math.abs(t.ty))) / 100;
+              expect(t.scale + 1e-4, `dir ${dir} pan ${pan} zoom ${zoom}`).toBeGreaterThanOrEqual(need);
+            }
+  });
+  it('pans against the camera direction and zooms in over time', () => {
+    const right = (u: number) => parseT(fxFrame([fx('kenBurns', { params: { zoom: 1.1, pan: 4, direction: 0 } })], u, 1920).transform);
+    expect(right(1.01).tx).toBeGreaterThan(0); // content starts right of centre…
+    expect(right(2.99).tx).toBeLessThan(0); // …and moves left as the camera pans right
+    expect(right(2.99).scale).toBeGreaterThan(right(1.01).scale);
+  });
+});
+
+describe('Crash Zoom', () => {
+  const cz = (extra: Partial<ClipEffect> = {}) => fx('crashZoom', { start: 0, duration: 0.8, ...extra });
+  it('snaps to its peak in the first quarter, holds, and releases at the end', () => {
+    const s = (u: number) => parseT(fxFrame([cz({ intensity: 1 })], u, 1920).transform).scale;
+    expect(s(0)).toBeCloseTo(1, 4);
+    expect(s(0.2)).toBeCloseTo(1.35, 2);
+    expect(s(0.5)).toBeCloseTo(1.35, 2);
+    expect(s(0.7999)).toBeLessThan(1.01);
+  });
+  it('overshoots at most a little (bounce ≤ 0.3, even if a larger value is stored)', () => {
+    let peak = 0;
+    for (let u = 0; u < 0.8; u += 0.002) peak = Math.max(peak, parseT(fxFrame([cz({ intensity: 1, params: { peak: 1.35, blur: 0.25, bounce: 5 } })], u, 1920).transform).scale);
+    expect(peak).toBeGreaterThan(1.35);
+    expect(peak).toBeLessThan(1.35 + 0.35 * 0.2);
+  });
+  it('is one strip with a CSS zoom and a shader blur that only rides the snap', () => {
+    expect(FX_LIBRARY.crashZoom.gl && FX_LIBRARY.crashZoom.css).toBe(true);
+    expect(glPasses([cz()], 0.15)[0]).toMatchObject({ kind: 'zoomBlur' });
+    expect(glPasses([cz()], 0.5)).toEqual([]);
+    expect(glPasses([cz({ params: { peak: 1.35, blur: 0, bounce: 0.15 } })], 0.15)).toEqual([]);
+  });
+});
+
+describe('Light Leak', () => {
+  it('draws glows that fade in and out with the effect, deterministically', () => {
+    const at = (u: number, extra: Partial<ClipEffect> = {}) => fxFrame([fx('lightLeak', extra)], u, 1920).leak;
+    expect(at(1)?.every((b) => b.alpha === 0)).toBe(true);
+    expect(at(2)?.some((b) => b.alpha > 0.2)).toBe(true);
+    expect(at(2.37)).toEqual(at(2.37));
+    expect(at(2, { params: { tint: 0.2, size: 90, variation: 2 } })).not.toEqual(at(2));
+    for (const b of at(2)!) {
+      expect(b.rgb.every((c) => c >= 0 && c <= 1)).toBe(true);
+      expect(b.alpha).toBeLessThanOrEqual(1);
+    }
+  });
+  it('gradient stops change only alpha (so CSS and canvas interpolate identically)', () => {
+    const b = fxFrame([fx('lightLeak')], 2, 1920).leak![0];
+    const rgb = leakStops(b).map(([, c]) => c.replace(/,[\d.]+\)$/, ')'));
+    expect(new Set(rgb).size).toBe(1);
+    expect(leakStops(b).map(([o]) => o)).toEqual([0, 0.38, 1]);
+  });
+});
+
+describe('Vintage Film and Split Tone', () => {
+  it('Vintage Film: shader pass + gate weave in CSS, both held for 1/24 s', () => {
+    const f = (u: number) => fxFrame([fx('vintageFilm')], u, 1920);
+    const p = (u: number) => glPasses([fx('vintageFilm')], u)[0];
+    expect(p(2)).toMatchObject({ kind: 'vintageFilm' });
+    expect(f(2).transform).toMatch(/translate/);
+    expect(f(2 + 0.01)).toEqual(f(2)); // same 1/24 s step
+    expect(p(2 + 0.01)).toEqual(p(2));
+    expect(f(2 + 1 / 24 + 0.001).transform).not.toBe(f(2).transform);
+  });
+  it('Split Tone: colours from the hue settings, amount follows intensity', () => {
+    const pass = glPasses([fx('splitTone')], 2)[0];
+    expect(pass.kind).toBe('splitTone');
+    expect(pass.u.uShadow).toEqual(hsl(195, 0.8, 0.5));
+    expect(pass.u.uHighlight).toEqual(hsl(35, 0.8, 0.5));
+    expect(glPasses([fx('splitTone', { intensity: 0.5 })], 2)[0].u.uAmount).toBeCloseTo((pass.u.uAmount as number) / 2, 10);
+  });
+  it('both have a CSS stand-in for when WebGL is not running, none at intensity 0', () => {
+    expect(fxFrame([fx('vintageFilm')], 2, 1920).fallbackFilter).toMatch(/^sepia\(/);
+    expect(fxFrame([fx('splitTone')], 2, 1920).fallbackFilter).toMatch(/saturate\(/);
+    expect(fxFrame([fx('splitTone', { intensity: 0 })], 2, 1920).fallbackFilter).toBe('');
+    expect(fxFrame([fx('bloom')], 2, 1920).fallbackFilter).toBe('');
+  });
+  it('hsl() converts the primaries', () => {
+    expect(hsl(0, 1, 0.5)).toEqual([1, 0, 0]);
+    expect(hsl(120, 1, 0.5)).toEqual([0, 1, 0]);
+    expect(hsl(240, 1, 0.5)).toEqual([0, 0, 1]);
+    expect(hsl(-120, 1, 0.5)).toEqual([0, 0, 1]);
   });
 });

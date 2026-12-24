@@ -1,4 +1,5 @@
 import type { ClipEffect, FxKind } from '../store/project';
+import { bell as bellOf, cubicBezier, edgeEnvelope, inOutQuad, inOutSine, linear, outCubic, progress, smoothstep, spring, type Easing } from './ease';
 import { clamp } from './time';
 
 export interface FxParamDef {
@@ -17,24 +18,75 @@ export interface FxDef {
   /** Default length in timeline seconds. */
   duration: number;
   params: FxParamDef[];
-  /** Rendered by the lazily loaded WebGL stage (shader ported from pixi-filters). */
+  /** Rendered by the lazily loaded WebGL stage (glPasses). */
   gl?: true;
+  /** With `gl`: also changes the picture in fxFrame (transform, brightness, overlays), so it works without WebGL. */
+  css?: true;
 }
 
+/** Drawn (at least partly) by fxFrame: every CSS effect, and shader effects that also have a CSS part. */
+export const drawsCss = (def: FxDef) => !def.gl || Boolean(def.css);
+
 /** Effects drawn with CSS transforms, SVG filters and overlays. */
-export const FX_KINDS: FxKind[] = ['zoomIn', 'shake', 'motionBlur', 'glitch', 'flash', 'grain'];
+export const FX_KINDS: FxKind[] = ['zoomIn', 'kenBurns', 'crashZoom', 'shake', 'motionBlur', 'glitch', 'flash', 'grain', 'lightLeak'];
 /** Effects drawn with WebGL shaders (see src/lib/gl and THIRD_PARTY_NOTICES.md). */
-export const GL_FX_KINDS: FxKind[] = ['bloom', 'shockwave', 'zoomBlur', 'crt', 'pixelate'];
+export const GL_FX_KINDS: FxKind[] = ['vintageFilm', 'splitTone', 'bloom', 'shockwave', 'zoomBlur', 'crt', 'pixelate'];
 export const ALL_FX_KINDS: FxKind[] = [...FX_KINDS, ...GL_FX_KINDS];
 
 const pct = (v: number) => `${v % 1 ? v.toFixed(1) : Math.round(v)} %`;
+const deg = (v: number) => `${Math.round(v)}°`;
+const choice = (labels: readonly string[]) => (v: number) => labels[clamp(Math.round(v), 0, labels.length - 1)];
+
+/** Slow Push curves (index = the `curve` param). 0 is the curve Zoom In has always used. */
+const PUSH_CURVE_LABELS = ['Smooth', 'Glide', 'Ease out', 'Linear'] as const;
+const PUSH_CURVES: readonly Easing[] = [inOutQuad, cubicBezier(0.45, 0, 0.2, 1), outCubic, linear];
+/** Ken Burns pan directions: where the camera moves, as a unit vector in screen space (y down). */
+const KB_DIR_LABELS = ['Right', 'Left', 'Up', 'Down', 'Up-right', 'Up-left', 'Down-right', 'Down-left'] as const;
+const D = Math.SQRT1_2;
+const KB_DIRS: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, -1], [0, 1], [D, -D], [-D, -D], [D, D], [-D, D]];
 
 export const FX_LIBRARY: Record<FxKind, FxDef> = {
   zoomIn: {
-    label: 'Zoom In',
-    hint: 'Pushes into the frame',
+    label: 'Slow Push',
+    hint: 'Pushes in or pulls out, smoothly',
     duration: 1,
-    params: [{ key: 'endScale', label: 'End scale', min: 1.05, max: 2.5, step: 0.05, default: 1.4, format: (v) => `${v.toFixed(2)}×` }],
+    params: [
+      { key: 'endScale', label: 'End scale', min: 1.05, max: 2.5, step: 0.05, default: 1.4, format: (v) => `${v.toFixed(2)}×` },
+      { key: 'direction', label: 'Direction', min: 0, max: 1, step: 1, default: 0, format: choice(['Push in', 'Pull out']) },
+      { key: 'curve', label: 'Curve', min: 0, max: PUSH_CURVE_LABELS.length - 1, step: 1, default: 0, format: choice(PUSH_CURVE_LABELS) },
+    ],
+  },
+  kenBurns: {
+    label: 'Ken Burns',
+    hint: 'Slow zoom with a gentle pan',
+    duration: 4,
+    params: [
+      { key: 'zoom', label: 'Zoom', min: 1, max: 1.25, step: 0.01, default: 1.08, format: (v) => `${v.toFixed(2)}×` },
+      { key: 'pan', label: 'Pan', min: 0, max: 8, step: 0.5, default: 4, format: pct },
+      { key: 'direction', label: 'Direction', min: 0, max: KB_DIR_LABELS.length - 1, step: 1, default: 0, format: choice(KB_DIR_LABELS) },
+    ],
+  },
+  crashZoom: {
+    label: 'Crash Zoom',
+    hint: 'Snap zoom with a blur punch',
+    duration: 0.8,
+    gl: true,
+    css: true,
+    params: [
+      { key: 'peak', label: 'Zoom', min: 1.1, max: 2, step: 0.05, default: 1.35, format: (v) => `${v.toFixed(2)}×` },
+      { key: 'blur', label: 'Blur punch', min: 0, max: 0.6, step: 0.01, default: 0.25, format: (v) => v.toFixed(2) },
+      { key: 'bounce', label: 'Bounce', min: 0, max: 0.3, step: 0.01, default: 0.15, format: (v) => v.toFixed(2) },
+    ],
+  },
+  lightLeak: {
+    label: 'Light Leak',
+    hint: 'Warm light drifts in from the edges',
+    duration: 3,
+    params: [
+      { key: 'tint', label: 'Colour', min: 0, max: 1, step: 0.05, default: 0.2, format: (v) => (v < 0.34 ? 'Amber' : v < 0.67 ? 'Coral' : 'Rose') },
+      { key: 'size', label: 'Size', min: 40, max: 140, step: 5, default: 90, format: pct },
+      { key: 'variation', label: 'Variation', min: 1, max: 8, step: 1, default: 1, format: (v) => `${Math.round(v)}` },
+    ],
   },
   shake: {
     label: 'Camera Shake',
@@ -112,6 +164,29 @@ export const FX_LIBRARY: Record<FxKind, FxDef> = {
       { key: 'speed', label: 'Roll speed', min: 0, max: 60, step: 1, default: 20, format: (v) => `${Math.round(v)}` },
     ],
   },
+  vintageFilm: {
+    label: 'Vintage Film',
+    hint: 'Warm tone, gate weave, scratches',
+    duration: 3,
+    gl: true,
+    css: true,
+    params: [
+      { key: 'age', label: 'Age', min: 0, max: 1, step: 0.05, default: 0.6, format: (v) => `${Math.round(v * 100)} %` },
+      { key: 'scratches', label: 'Scratches', min: 0, max: 1, step: 0.05, default: 0.5, format: (v) => `${Math.round(v * 100)} %` },
+      { key: 'weave', label: 'Gate weave', min: 0, max: 1, step: 0.05, default: 0.5, format: (v) => `${Math.round(v * 100)} %` },
+    ],
+  },
+  splitTone: {
+    label: 'Split Tone',
+    hint: 'Tints shadows and highlights',
+    duration: 3,
+    gl: true,
+    params: [
+      { key: 'shadows', label: 'Shadows', min: 0, max: 359, step: 1, default: 195, format: deg },
+      { key: 'highlights', label: 'Highlights', min: 0, max: 359, step: 1, default: 35, format: deg },
+      { key: 'balance', label: 'Balance', min: -1, max: 1, step: 0.05, default: 0, format: (v) => (Math.abs(v) < 0.025 ? 'Even' : v < 0 ? `Shadows ${Math.round(-v * 100)} %` : `Highlights ${Math.round(v * 100)} %`) },
+    ],
+  },
   pixelate: {
     label: 'Pixelate',
     hint: 'Blocks grow, then resolve',
@@ -120,6 +195,15 @@ export const FX_LIBRARY: Record<FxKind, FxDef> = {
     params: [{ key: 'size', label: 'Block size', min: 1, max: 8, step: 0.5, default: 3, format: pct }],
   },
 };
+
+/**
+ * Forward compatibility (K-1): a project saved by a newer build can hold effect kinds this build does not know.
+ * Such an effect is kept in the project unchanged, but never drawn; the UI names it UNKNOWN_FX_LABEL.
+ */
+export const isKnownFx = (kind: string): kind is FxKind => Object.prototype.hasOwnProperty.call(FX_LIBRARY, kind);
+export const fxDef = (kind: string): FxDef | undefined => (isKnownFx(kind) ? FX_LIBRARY[kind] : undefined);
+export const UNKNOWN_FX_LABEL = 'Unavailable effect';
+export const fxLabel = (kind: string) => fxDef(kind)?.label ?? UNKNOWN_FX_LABEL;
 
 export const DEFAULT_INTENSITY = 0.8;
 
@@ -133,7 +217,54 @@ const rand = (n: number) => {
   const s = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
   return s - Math.floor(s);
 };
-const easeInOut = (p: number) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2);
+
+/** Smooth deterministic noise in [0, 1): random values at whole x, smoothly joined between them. */
+const vnoise = (x: number) => {
+  const i = Math.floor(x);
+  return rand(i) + (rand(i + 1) - rand(i)) * smoothstep(0, 1, x - i);
+};
+
+/** HSL (h in degrees, s / l in 0–1) → RGB in 0–1. */
+export function hsl(h: number, s: number, l: number): [number, number, number] {
+  const hh = (((h % 360) + 360) % 360) / 60;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs((hh % 2) - 1));
+  const m = l - c / 2;
+  const [r, g, b] = hh < 1 ? [c, x, 0] : hh < 2 ? [x, c, 0] : hh < 3 ? [0, c, x] : hh < 4 ? [0, x, c] : hh < 5 ? [x, 0, c] : [c, 0, x];
+  return [r + m, g + m, b + m];
+}
+
+/** Springs by bounce (Crash Zoom), built once — not per frame. */
+const springs = new Map<number, Easing>();
+const springOf = (bounce: number) => {
+  const key = Math.round(clamp(bounce, 0, 0.3) * 100);
+  let f = springs.get(key);
+  if (!f) springs.set(key, (f = spring(key / 100)));
+  return f;
+};
+
+/** One light-leak glow: a radial gradient centred at (x, y) (fractions of the frame), radius r × frame width. */
+export interface LeakBlob {
+  x: number;
+  y: number;
+  r: number;
+  rgb: [number, number, number];
+  alpha: number;
+}
+
+/**
+ * Colour stops of a leak glow — shared by the monitor (CSS radial-gradient) and the export (canvas gradient).
+ * Only alpha changes along the gradient, so CSS (premultiplied) and canvas interpolation give the same pixels.
+ */
+export function leakStops(b: LeakBlob): [number, string][] {
+  const [r, g, bl] = b.rgb.map((v) => Math.round(clamp(v, 0, 1) * 255));
+  const c = (a: number) => `rgba(${r},${g},${bl},${clamp(a, 0, 1).toFixed(4)})`;
+  return [
+    [0, c(b.alpha)],
+    [0.38, c(b.alpha * 0.42)],
+    [1, c(0)],
+  ];
+}
 
 /** What the active effects do to one picture at one moment. */
 export interface FxFrame {
@@ -148,11 +279,18 @@ export interface FxFrame {
   /** White flash opacity 0–1. */
   flash: number;
   grain: { opacity: number; x: number; y: number; size: number } | null;
+  /** Light-leak glows, drawn over the picture with screen blending (null when none). */
+  leak: LeakBlob[] | null;
+  /**
+   * CSS filter functions that stand in for the shader effects (Vintage Film, Split Tone) when WebGL is not
+   * running; '' when none. Applied by the monitor and the exporter only when the shader pass did not draw.
+   */
+  fallbackFilter: string;
   /** Kinds active at this moment (for tests and labels). */
   active: FxKind[];
 }
 
-export const EMPTY_FRAME: FxFrame = { transform: '', brightness: 1, blur: null, glitch: null, flash: 0, grain: null, active: [] };
+export const EMPTY_FRAME: FxFrame = { transform: '', brightness: 1, blur: null, glitch: null, flash: 0, grain: null, leak: null, fallbackFilter: '', active: [] };
 
 /**
  * Computes the picture of a clip's effects at `u` seconds after the clip's start on the timeline.
@@ -171,9 +309,12 @@ export function fxFrame(effects: readonly ClipEffect[] | undefined, u: number, w
   let glitch: FxFrame['glitch'] = null;
   let flash = 0;
   let grain: FxFrame['grain'] = null;
+  let leak: LeakBlob[] | null = null;
+  const fallback: string[] = [];
   const active: FxKind[] = [];
 
   for (const e of effects) {
+    if (!isKnownFx(e.kind)) continue; // K-1: kept in the project, not drawn
     const local = u - e.start;
     if (local < 0 || local >= e.duration || e.duration <= 0) continue;
     const I = clamp(e.intensity, 0, 1);
@@ -181,12 +322,69 @@ export function fxFrame(effects: readonly ClipEffect[] | undefined, u: number, w
     if (I <= 0) continue;
     const p = local / e.duration;
     // Short ramps at both ends so an effect never pops in or out.
-    const edge = Math.min(0.12, e.duration / 4);
-    const env = clamp(Math.min(local / edge, (e.duration - local) / edge), 0, 1);
-    if (FX_LIBRARY[e.kind].gl) continue; // drawn by glPasses()
+    const env = edgeEnvelope(local, e.duration);
+    const def = FX_LIBRARY[e.kind];
+    if (def.gl) {
+      // Stand-ins for the shader look, used only when the shader pass cannot run.
+      const a = I * env;
+      if (e.kind === 'vintageFilm') fallback.push(`sepia(${(0.85 * param(e, 'age') * a).toFixed(3)})`, `contrast(${(1 + 0.08 * a).toFixed(3)})`);
+      if (e.kind === 'splitTone') fallback.push(`saturate(${(1 + 0.12 * a).toFixed(3)})`, `contrast(${(1 + 0.05 * a).toFixed(3)})`);
+      if (!def.css) continue; // drawn by glPasses() only
+    }
     switch (e.kind) {
       case 'zoomIn': {
-        scale *= 1 + (param(e, 'endScale') - 1) * I * easeInOut(p);
+        // Slow Push. Defaults (push in, curve 0) give exactly the frames Zoom In always gave.
+        const curve = PUSH_CURVES[clamp(Math.round(param(e, 'curve')), 0, PUSH_CURVES.length - 1)];
+        const amount = param(e, 'direction') >= 0.5 ? 1 - curve(p) : curve(p);
+        scale *= 1 + (param(e, 'endScale') - 1) * I * amount;
+        break;
+      }
+      case 'kenBurns': {
+        // Pan from −pan/2 to +pan/2 around the centre; the picture is scaled by at least 1 + pan so its edges
+        // never come into view (a translation t needs a scale of 1 + 2|t|).
+        const ease = inOutSine(p);
+        const panFrac = (clamp(param(e, 'pan'), 0, 20) / 100) * I;
+        const [vx, vy] = KB_DIRS[clamp(Math.round(param(e, 'direction')), 0, KB_DIRS.length - 1)];
+        const offset = panFrac * (ease - 0.5) * 100; // % of the frame; content moves against the camera
+        tx -= vx * offset;
+        ty -= vy * offset;
+        scale *= (1 + panFrac) * (1 + (Math.max(1, param(e, 'zoom')) - 1) * I * ease);
+        break;
+      }
+      case 'crashZoom': {
+        // Snaps in over the first quarter (spring, bounce ≤ 0.3), holds, eases back over the last ramp.
+        const punch = springOf(param(e, 'bounce'))(progress(local, 0, e.duration * 0.25));
+        const release = clamp((e.duration - local) / Math.min(0.12, e.duration / 4), 0, 1);
+        scale *= 1 + (param(e, 'peak') - 1) * I * punch * release;
+        break;
+      }
+      case 'lightLeak': {
+        const seed = Math.round(param(e, 'variation'));
+        const baseHue = 28 - 48 * clamp(param(e, 'tint'), 0, 1);
+        const size = clamp(param(e, 'size'), 10, 300) / 100;
+        const blobs = leak ?? (leak = []);
+        for (let i = 0; i < 3; i++) {
+          const angle = 2 * Math.PI * rand(seed * 7.3 + i * 3.7);
+          blobs.push({
+            x: 0.5 + 0.62 * Math.cos(angle) + 0.07 * Math.sin(0.6 * local + i * 2.1 + seed),
+            y: 0.5 + 0.62 * Math.sin(angle) + 0.05 * Math.cos(0.47 * local + i * 1.3 + seed * 0.7),
+            r: size * [0.55, 0.42, 0.32][i],
+            rgb: hsl(baseHue + [0, 14, -16][i], 0.95, 0.56),
+            alpha: clamp(I * env * (0.5 + 0.5 * vnoise(local * 1.4 + i * 4.3 + seed * 9.1)) * [0.85, 0.65, 0.5][i], 0, 1),
+          });
+        }
+        break;
+      }
+      case 'vintageFilm': {
+        // Gate weave and flicker, held for 1/24 s like a projector; the tone and scratches are the shader's.
+        const step = Math.floor(local * 24);
+        const w = clamp(param(e, 'weave'), 0, 1) * I * env;
+        const dy = (rand(step + 101) - 0.5) * 0.45 * w;
+        const dx = (rand(step + 131) - 0.5) * 0.2 * w;
+        tx += dx;
+        ty += dy;
+        scale *= 1 + (2 * Math.max(Math.abs(dx), Math.abs(dy))) / 100;
+        brightness *= 1 + (rand(step + 151) - 0.5) * 0.1 * I * env;
         break;
       }
       case 'shake': {
@@ -248,10 +446,10 @@ export function fxFrame(effects: readonly ClipEffect[] | undefined, u: number, w
   if (rot) parts.push(`rotate(${rot.toFixed(3)}deg)`);
   if (scale !== 1) parts.push(`scale(${scale.toFixed(4)})`);
   const blur = blurX > 0.05 || blurY > 0.05 ? { x: blurX, y: blurY } : null;
-  return { transform: parts.join(' '), brightness, blur, glitch, flash, grain, active };
+  return { transform: parts.join(' '), brightness, blur, glitch, flash, grain, leak, fallbackFilter: fallback.join(' '), active };
 }
 
-export type GlKind = 'bloom' | 'shockwave' | 'zoomBlur' | 'crt' | 'pixelate';
+export type GlKind = 'bloom' | 'shockwave' | 'zoomBlur' | 'crt' | 'pixelate' | 'vintageFilm' | 'splitTone';
 
 /** One shader pass: the effect and its uniforms (resolution-independent: sizes are fractions of the width). */
 export interface GlPass {
@@ -267,14 +465,13 @@ export function glPasses(effects: readonly ClipEffect[] | undefined, u: number):
   const out: GlPass[] = [];
   if (!effects?.length) return out;
   for (const e of effects) {
-    if (!FX_LIBRARY[e.kind].gl) continue;
+    if (!fxDef(e.kind)?.gl) continue; // CSS effect, or unknown (K-1)
     const local = u - e.start;
     if (local < 0 || local >= e.duration || e.duration <= 0) continue;
     const I = clamp(e.intensity, 0, 1);
     if (I <= 0) continue;
     const p = local / e.duration;
-    const edge = Math.min(0.12, e.duration / 4);
-    const env = clamp(Math.min(local / edge, (e.duration - local) / edge), 0, 1);
+    const env = edgeEnvelope(local, e.duration);
     const bell = Math.sin(Math.PI * p);
     switch (e.kind) {
       case 'bloom': {
@@ -327,6 +524,41 @@ export function glPasses(effects: readonly ClipEffect[] | undefined, u: number):
       }
       case 'pixelate': {
         out.push({ kind: 'pixelate', u: { uBlock: (param(e, 'size') / 100) * I * bell } });
+        break;
+      }
+      case 'crashZoom': {
+        // The radial blur rides the snap: up and back down over the first 40 % (the CSS part does the zoom).
+        const window = e.duration * 0.4;
+        const strength = local < window ? param(e, 'blur') * I * bellOf(progress(local, 0, window)) : 0;
+        if (strength > 1e-6) out.push({ kind: 'zoomBlur', u: { uStrength: strength, uCenter: [0.5, 0.5], uInner: 0.1 } });
+        break;
+      }
+      case 'vintageFilm': {
+        const a = I * env;
+        const s = clamp(param(e, 'scratches'), 0, 1);
+        out.push({
+          kind: 'vintageFilm',
+          u: {
+            uSepia: clamp(param(e, 'age'), 0, 1) * a,
+            uNoise: [0.18 * a, 1.2],
+            // brightness of a scratch, how often one shows (vs the per-frame seed), width (px at 1280)
+            uScratch: [0.45 * a, s > 0 ? 0.12 + 0.45 * s : 0, 1.2],
+            uVignetting: [0.3, 0.85 * a, 0.35],
+            uSeed: rand(Math.floor(local * 24) + 7),
+          },
+        });
+        break;
+      }
+      case 'splitTone': {
+        out.push({
+          kind: 'splitTone',
+          u: {
+            uShadow: hsl(param(e, 'shadows'), 0.8, 0.5),
+            uHighlight: hsl(param(e, 'highlights'), 0.8, 0.5),
+            uBalance: clamp(param(e, 'balance'), -1, 1),
+            uAmount: 0.45 * I * env,
+          },
+        });
         break;
       }
     }

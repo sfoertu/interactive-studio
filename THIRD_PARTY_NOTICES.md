@@ -20,12 +20,15 @@ package is installed: the GLSL was ported into `src/lib/gl/shaders.ts` and the t
 | Zoom Blur | [src/zoom-blur/zoom-blur.frag](https://github.com/pixijs/filters/blob/bbad64db7384b166315612aa7babdf27afc891b0/src/zoom-blur/zoom-blur.frag) | Mathew Groves, Chad Engler (pixi-filters); `rand()` from byteblacksmith.com as credited in the file | MIT |
 | CRT | [src/crt/crt.frag](https://github.com/pixijs/filters/blob/bbad64db7384b166315612aa7babdf27afc891b0/src/crt/crt.frag) | Mathew Groves, Chad Engler (pixi-filters) | MIT |
 | Pixelate | [src/pixelate/pixelate.frag](https://github.com/pixijs/filters/blob/bbad64db7384b166315612aa7babdf27afc891b0/src/pixelate/pixelate.frag) | Mathew Groves, Chad Engler (pixi-filters) | MIT |
+| Vintage Film (sepia, vignette, scratches, noise) | [src/old-film/old-film.frag](https://github.com/pixijs/filters/blob/bbad64db7384b166315612aa7babdf27afc891b0/src/old-film/old-film.frag) | Mathew Groves, Chad Engler (pixi-filters); file has no other credited upstream | MIT |
 | Directional Wipe transition | [transitions/DirectionalWipe.glsl](https://github.com/gl-transitions/gl-transitions/blob/ae34704d1239beb3a951c97f166865986557e074/transitions/DirectionalWipe.glsl) | gre (file header: `License: MIT`) | MIT |
 | Zoom transition | [transitions/SimpleZoom.glsl](https://github.com/gl-transitions/gl-transitions/blob/ae34704d1239beb3a951c97f166865986557e074/transitions/SimpleZoom.glsl) | 0gust1 (file header: `License: MIT`) | MIT |
+| Whip Pan transition | [transitions/WhipPan.glsl](https://github.com/gl-transitions/gl-transitions/blob/938f483816ad85bfb93d5ea20201e9be211f3d07/transitions/WhipPan.glsl) | gre (file header: `License: MIT`); no other credited upstream | MIT |
+| Light Streaks transition | [transitions/LightStreaks.glsl](https://github.com/gl-transitions/gl-transitions/blob/938f483816ad85bfb93d5ea20201e9be211f3d07/transitions/LightStreaks.glsl) | gre (file header: `License: MIT`); no other credited upstream | MIT |
 
 Repositories checked at the commits linked above: pixijs/filters `bbad64d` (package `pixi-filters` 6.1.5,
-`"license": "MIT"`) and gl-transitions/gl-transitions `ae34704` (repository LICENSE: MIT; individual
-transitions may name their own license in the header — both files used here say MIT).
+`"license": "MIT"`) and gl-transitions/gl-transitions `ae34704` and `938f483` (repository LICENSE: MIT;
+individual transitions may name their own license in the header — all four files used here say MIT).
 
 ---
 

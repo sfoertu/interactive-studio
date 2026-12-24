@@ -100,3 +100,30 @@ export const v10 = () => ({
   ],
   choiceDesign: { preset: 'cinemaGlass', focusDimming: true, timerSeconds: 99, kicker: 'Choose' },
 });
+
+/**
+ * v10 as a *newer* build could store it (same schema version, so no migration runs): an effect kind and a
+ * transition kind this build does not know, with fields it has never seen. K-1: it must open, play, edit and save
+ * without a crash, and keep those values unchanged.
+ */
+export const v10FromNewerBuild = () => {
+  const base = v10();
+  return {
+    ...base,
+    sequence: [
+      {
+        ...base.sequence[0],
+        fx: [
+          { id: 'fx-new', kind: 'futureGlow', start: 1, duration: 2, intensity: 0.7, params: { hue: 0.3, drift: 2 }, curve: [0.4, 0, 0.2, 1] },
+          { id: 'fx-old', kind: 'flash', start: 4, duration: 0.4, intensity: 1, params: { count: 1 } },
+        ],
+      },
+      { ...base.sequence[1], transition: { fromItemId: base.sequence[0].id, duration: 1, kind: 'futureSweep', direction: 'left', blur: 0.4 } },
+    ],
+    // Stage 4 optional overlay animation (no persist bump): a known one, and values from a newer build.
+    overlays: [
+      { id: 'o-anim', kind: 'title', start: 0, end: 4, text: 'Two words', size: 8, color: '#ffffff', x: 50, y: 20, animation: { in: 'maskReveal', out: 'wordSlam', duration: 0.5 } },
+      { id: 'o-future', kind: 'subtitle', start: 1, end: 5, text: 'Later', size: 5, color: '#ffffff', x: 50, y: 86, animation: { in: 'futureType', out: 'wordSlam', curve: 'bouncy' } },
+    ],
+  };
+};

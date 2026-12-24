@@ -10,7 +10,9 @@ import {
   type TransitionKind,
   type WipeDirection,
 } from '../store/project';
+import { smoothstep } from './ease';
 import { clamp } from './time';
+import { glTransitionFallbackStyle } from './transitionsGl';
 
 export interface TimelineItem {
   id: string;
@@ -144,6 +146,21 @@ export function itemAt(layout: TimelineLayout, t: number): TimelineItem | null {
 export const localTime = (item: TimelineItem, t: number) =>
   clamp(item.inPoint + (t - item.start) * item.speed, item.inPoint, item.outPoint);
 
+/**
+ * How far past the exact source time a still frame is sampled (seconds). A seek to exactly a frame boundary is
+ * ambiguous: source timestamps are rounded to the container's time scale (e.g. 4.666667 s for frame 140 at 30 fps),
+ * so a seek to 4.6666… s returns the previous frame. 1 ms clears that rounding but stays far inside the shortest
+ * source frame (8.3 ms at 120 fps), so it never skips to the next frame. Same idea as `BEFORE_OUT` in frameGrab.
+ */
+export const SAMPLE_EPSILON = 0.001;
+
+/**
+ * Source time to seek to when showing the still frame at sequence time `t`: the export (every frame) and the
+ * paused monitor both use it, so they pick the same source frame. Playback keeps `localTime` (the video is the clock).
+ */
+export const sampleTime = (item: TimelineItem, t: number) =>
+  clamp(localTime(item, t) + SAMPLE_EPSILON, item.inPoint, Math.max(item.inPoint, item.outPoint - SAMPLE_EPSILON));
+
 /** CSS filter for an item's colour effects (undefined when neutral). */
 export function effectsFilter(e: Effects): string | undefined {
   if (e.brightness === 1 && e.contrast === 1 && e.saturation === 1) return undefined;
@@ -179,12 +196,6 @@ export const WIPE_DIRECTIONS: Record<WipeDirection, { v: [number, number]; css: 
   upLeft: { v: [-0.5, 0.5], css: 'to top left', label: 'Bottom-right to top-left' },
   downRight: { v: [0.5, -0.5], css: 'to bottom right', label: 'Top-left to bottom-right' },
   downLeft: { v: [-0.5, -0.5], css: 'to bottom left', label: 'Top-right to bottom-left' },
-};
-
-const smoothstep = (e0: number, e1: number, x: number) => {
-  if (e0 === e1) return x < e0 ? 0 : 1;
-  const t = clamp((x - e0) / (e1 - e0), 0, 1);
-  return t * t * (3 - 2 * t);
 };
 
 /**
@@ -227,6 +238,8 @@ export function wipeAt(direction: WipeDirection, softness: number, p: number, x:
  * wipe — gl-transitions DirectionalWipe (a soft edge travels across, revealing the incoming picture);
  * zoom — gl-transitions SimpleZoom (author 0gust1, MIT): zooms into the outgoing picture, then fades to the
  * incoming one: from = zoom(uv, smoothstep(0, q, p)), mix = smoothstep(q − 0.2, 1, p).
+ * whipPan / lightStreaks are shader transitions (lib/transitionsGl.ts); this is their CSS fallback, used only
+ * where the shader stage is not running.
  */
 export function transitionStyle(
   kind: TransitionKind,
@@ -234,6 +247,8 @@ export function transitionStyle(
   role: 'out' | 'in',
   settings: TransitionSettings = DEFAULT_TRANSITION_SETTINGS,
 ): { opacity: number; transform?: string; mask?: string } {
+  const glFallback = glTransitionFallbackStyle(kind, p, role, settings);
+  if (glFallback) return glFallback;
   if (role === 'out') {
     if (kind === 'zoom' && p > 0) {
       const q = clamp(settings.quickness, 0.2, 1);
@@ -252,6 +267,7 @@ export function transitionStyle(
     const q = clamp(settings.quickness, 0.2, 1);
     return { opacity: smoothstep(q - 0.2, 1, p) };
   }
+  // Crossfade — also the fallback for a kind from a newer version (K-1), in the monitor and in the export.
   return { opacity: p };
 }
 

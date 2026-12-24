@@ -95,8 +95,17 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
    apart from other labels. Clicking the band or label selects it (session-only `selectedTransitionId` in the media
    store) and the Inspector shows read-only Start / End / Duration in project time plus the type: **Crossfade**
    (default), **Dip to Black**, **Slide** (incoming enters from the right), **Directional Wipe** (8 directions + edge
-   softness; gl-transitions DirectionalWipe maths as a CSS mask on the incoming slot) and **Zoom** (zoom share;
-   gl-transitions SimpleZoom as a scale on the outgoing slot + fade). Settings live on `transition` (`direction`,
+   softness; gl-transitions DirectionalWipe maths as a CSS mask on the incoming slot), **Zoom** (zoom share;
+   gl-transitions SimpleZoom as a scale on the outgoing slot + fade), and the **shader transitions** (K-5,
+   `lib/transitionsGl.ts`, GLSL in `lib/gl/transitions.ts` from gl-transitions WhipPan / LightStreaks by gre, MIT,
+   commit 938f483): **Whip Pan** (both pictures pan with motion blur, the incoming from the opposite side; 4
+   directions = `direction`, motion blur = `softness`) and **Light Streaks** (highlights flare into lens streaks,
+   the incoming picture takes over at the peak; Horizontal / Vertical = `direction` right / up, intensity =
+   `softness`). Both sides are painted in full by the shared `Compositor` (`lib/render/compositor.ts`: picture,
+   colour, animated and shader effects) and combined by one two-texture pass (`Stage.renderTransition`); the
+   monitor shows it on a canvas over the slots (`GlTransitionCanvas`), the export draws the same. Without WebGL:
+   Whip Pan = both slots slide along the shader's curve + motion blur, Light Streaks = crossfade + flash
+   (`glTransitionFallbackStyle` / `glTransitionFallbackFx`, same in both). Settings live on `transition` (`direction`,
    `softness`, `quickness`; defaults right / 0.5 / 0.8). Stored on the incoming item as
    `transition { fromItemId, duration, kind }`; `normalizeTransitions` drops it when the neighbour changes and clamps
    it (and audio fades) to the items' free timeline lengths (max two clips overlap) after trim/speed/delete/reorder/split.
@@ -108,8 +117,17 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
    mute, Fade In / Fade Out (timeline seconds, multiplied with transition mixes) and **Color** (brightness /
    contrast / saturation as CSS filter factors; presets Black & White and Cinematic; Reset).
    **Animated effects** (`lib/fx.ts`): the left panel's **Effects** tab (also the toolbar Effects button) is a library
-   of Zoom In, Camera Shake, Motion Blur, RGB Glitch, Flash and Film Grain, plus the **Shader effects · WebGL** group:
-   Bloom, Shockwave, Zoom Blur, CRT and Pixelate (GLSL ported from pixi-filters, drawn by `glPasses(effects, u)`
+   of **Slow Push** (kind `zoomIn`; Push in / Pull out + curve Smooth / Glide / Ease out / Linear, defaults = the old
+   Zoom In), **Ken Burns** (slow zoom + pan in 8 directions, scaled so no edge shows), **Crash Zoom** (spring punch-in,
+   bounce ≤ 0.3, plus a short shader zoom blur — one strip, `FxDef.css` + `gl`, `drawsCss`), Camera Shake, Motion Blur,
+   RGB Glitch, Flash, Film Grain and **Light Leak** (three drifting warm radial blobs, `mix-blend-mode: screen` in the
+   monitor / `'screen'` composite in the export, `FxFrame.leak`, `leakStops`), plus the **Shader effects · WebGL** group:
+   **Vintage Film** (pixi old-film port: sepia, vignette, scratches, noise; + frame weave and flicker), **Split Tone**
+   (own shader: shadow / highlight hues + balance), Bloom, Shockwave, Zoom Blur, CRT and Pixelate. Without WebGL,
+   Vintage Film and Split Tone fall back to a CSS filter (`FxFrame.fallbackFilter`, also used by the export when the
+   GL stage is missing). All timing comes from `lib/ease.ts`. Effect kinds this build does not know are kept in the
+   data, drawn as nothing and labelled "Unavailable effect" (unknown transitions play as a crossfade). Shader GLSL is
+   ported from pixi-filters or our own, drawn by `glPasses(effects, u)`
    through one shared WebGL context in `lib/gl/stage.ts`, which is a lazy chunk loaded the first time a shader effect
    is shown — opening the library or playing one; `GlCanvas` copies the result into a 2D canvas over the slot). Hovering / focusing a card animates the
    card and previews the effect on the monitor without editing; clicking applies it to the selected copy (else the
@@ -132,6 +150,16 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
    **Overlay track** above V1: titles, typed subtitles and logos (local image downscaled to a ≤480 px PNG data URL,
    persisted — never a blob URL). Drag to move, edges to set start/end; overlapping overlays stack into lanes.
    Positions are % of the video frame, text size % of the frame's shorter side, logo width % of the frame width.
+   Text lines come from one wrapper (`lib/overlayText.ts`: canvas `measureText` at a 100 px reference size, scaled),
+   used by `OverlayLayer` and the exporter, so the monitor and the MP4 break lines in the same places; the export sets
+   the baseline as CSS does (font ascent + descent centred in the line). **Text animation** (Inspector → Animation,
+   optional `overlay.animation { in, out, duration }`, persist stays v10): Entrance / Exit **Mask Reveal** (each line
+   rises from behind its own baseline mask, outCubic, 80 ms between lines; exit sinks back, inCubic) and **Word Slam**
+   (each word 1.6× + blur → 1× on `spring(0.25)`, landing with a slight recoil, 90 ms between words; exit fades, grows
+   to 1.25× and blurs); Time per line / word 0.2–1.5 s. Entrance starts at the overlay's start, exit ends at its end;
+   together they use at most 90 % of it (both compressed alike). `overlayAnimFrame(o, t, layout)` is pure, so Play,
+   scrubbing, plain Preview and the export draw the same frame; animation values this build does not know are kept
+   and drawn static ("Unavailable animation"). Logos are not animated.
    **Undo / redo** (`store/history.ts`): Ctrl/⌘+Z, Ctrl/⌘+Shift+Z (Ctrl+Y) and toolbar buttons cover the sequence,
    overlays and choice design / choice text; a drag, slider movement or focused text edit is one step (`beginGesture`/`endGesture`). Media library
    actions (import, rename, adding / removing choices, targets) are not undoable.
@@ -231,7 +259,9 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
   aspect), 30 fps, progress + Cancel, auto-download (+ Download again). Lists offline source files (export disabled)
   and, when the story has choices, states that the MP4 is the timeline order (plain edit). `lib/export/exporter.ts`
   (lazy chunk) renders each frame on a canvas with the same functions as the monitor (computeFrame, transitionStyle
-  incl. wipe mask, effectsFilter, fxFrame — blur/glitch reproduced with canvas taps/channels — glPasses via the GL
+  incl. wipe mask, effectsFilter, fxFrame — blur/glitch reproduced with canvas taps/channels (blurs wider than σ 8 px
+  on a copy shrunk along the axis, so they do not band; the monitor's SVG blur is clipped to the frame like the
+  canvas) — shader transitions via `Compositor.drawGlTransition` — glPasses via the GL
   stage, overlays) from muted per-item <video>s seeked frame by frame, mixes audio in an OfflineAudioContext with the
   same gains (volume, mute, fades, transition mixes) and encodes with WebCodecs. Known gap: 0.5×/2× audio changes
   pitch in the file (the editor preserves pitch).
@@ -283,9 +313,11 @@ imports to `motion/react`), and add no packages a skill suggests unless asked (�
   start scene, active clip / selected item, settings). **Trims live on timeline items**, not clips: every placement
   of a video is its own item (unique id, own In/Out, starting at full length). Trim handles and Inspector In/Out
   edit only the selected item. Items also carry speed, volume, mute, fades and effects; `overlays` hold titles,
-  subtitles and logos. Choices carry `transition { kind: 'cut' | 'crossfade', duration }` (persist v6), `title` runs and `subtitle`; the project
+  subtitles and logos (text ones with an optional `animation`, no version bump). Choices carry `transition { kind: 'cut' | 'crossfade', duration }` (persist v6), `title` runs and `subtitle`; the project
   and scenes carry `choiceDesign` (persist v7; v8 adds textAnimation, animationSpeed, stagger, bottomScrim, accent; v9 font, textEffect, tracking, uppercase; v10 kicker, focusDimming, timerSeconds; optional offsetX, offsetY, scale, spacing without a version bump). Persist v3 copied the clip's trim to each item; v4 copies the clip's volume to each item, adds
   default speed / fades / effects, gives transitions `kind: 'crossfade'` and starts with no overlays; v5 adds `fx: []`.
+- `src/lib/ease.ts` — shared easing / timing (own maths: polynomials, cubic-Bézier, closed-form spring); no third-party
+  easing code. `src/lib/overlayText.ts` — overlay line wrapping, word layout and text animations (DOM + export).
 - `src/lib/fx.ts` — effect library definitions + `fxFrame`; `components/editor/FxLayers.tsx` renders a frame;
   `components/EffectsLibrary.tsx` (left panel tab), `components/inspector/FxPanel.tsx`.
 - **Licences:** only MIT / ISC code. Ported shader code keeps its notices in `THIRD_PARTY_NOTICES.md` (emitted into
@@ -293,7 +325,9 @@ imports to `motion/react`), and add no packages a skill suggests unless asked (�
 - `src/store/history.ts` — undo / redo of `sequence` + `overlays` + choice design / choice text, with gesture coalescing.
 - `src/lib/commands.ts` — edit commands shared by toolbar, menu and shortcuts (split, delete, undo/redo, overlays, logo loading).
 - `src/lib/sequence.ts` — timeline layout math (speed-aware positions, item under a time, drop boundaries), transition
-  styles, fade envelope, effects filter, split checks.
+  styles, fade envelope, effects filter, split checks. `src/lib/transitionsGl.ts` — shader transitions: kinds,
+  uniforms, CSS / Canvas fallbacks. `src/lib/render/compositor.ts` — canvas frame compositor (slot picture + effects,
+  shader transitions, overlays) shared by the export and the monitor's shader transitions.
 - `src/store/library.ts` — project library (start-up, open / new / duplicate / rename / delete, recovery points, Web Lock
   multi-tab, project files); `src/lib/projectStorage.ts` — the persist storage adapter; `src/lib/projectDb.ts` — the
   projects database; `src/lib/projectFormat.ts` — pure helpers (schema status, summaries, project file build / parse).

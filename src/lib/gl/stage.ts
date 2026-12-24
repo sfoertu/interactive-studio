@@ -1,5 +1,7 @@
 import type { GlKind, GlPass } from '../fx';
-import { BLOOM, COPY, CRT, PIXELATE, SHOCKWAVE, VERTEX, ZOOM_BLUR } from './shaders';
+import type { GlTransitionKind, Uniforms } from '../transitionsGl';
+import { BLOOM, COPY, CRT, OLD_FILM, PIXELATE, SHOCKWAVE, SPLIT_TONE, VERTEX, ZOOM_BLUR } from './shaders';
+import { LIGHT_STREAKS, WHIP_PAN } from './transitions';
 
 /**
  * One shared WebGL context renders every shader effect (monitor slots, Preview, library cards); each
@@ -7,14 +9,23 @@ import { BLOOM, COPY, CRT, PIXELATE, SHOCKWAVE, VERTEX, ZOOM_BLUR } from './shad
  * This module is loaded on first use (dynamic import), so the shaders are not in the main bundle.
  */
 
-const SOURCES: Record<GlKind | 'copy', string> = {
+type ProgramKind = GlKind | GlTransitionKind | 'copy';
+
+const SOURCES: Record<ProgramKind, string> = {
   copy: COPY,
+  whipPan: WHIP_PAN,
+  lightStreaks: LIGHT_STREAKS,
   bloom: BLOOM,
   shockwave: SHOCKWAVE,
   zoomBlur: ZOOM_BLUR,
   crt: CRT,
   pixelate: PIXELATE,
+  vintageFilm: OLD_FILM,
+  splitTone: SPLIT_TONE,
 };
+
+/** The pass drawn when there are no effects: a plain copy (one shared object, not one per frame). */
+const COPY_PASS: { kind: 'copy'; u: Record<string, number> } = { kind: 'copy', u: {} };
 
 interface Program {
   program: WebGLProgram;
@@ -33,6 +44,8 @@ class Stage {
   private gl: WebGLRenderingContext;
   private programs = new Map<string, Program>();
   private source: WebGLTexture;
+  /** Second input of a two-texture transition (texture unit 1). */
+  private source2: WebGLTexture;
   private quad: WebGLBuffer;
   private targets: Target[] = [];
 
@@ -52,6 +65,7 @@ class Stage {
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     this.source = this.texture();
+    this.source2 = this.texture();
   }
 
   private texture() {
@@ -66,7 +80,7 @@ class Stage {
     return tex;
   }
 
-  private program(kind: GlKind | 'copy'): Program {
+  private program(kind: ProgramKind): Program {
     const cached = this.programs.get(kind);
     if (cached) return cached;
     const gl = this.gl;
@@ -110,6 +124,16 @@ class Stage {
     return t;
   }
 
+  /** Cached uniform location (looked up once per program and name). */
+  private loc(prog: Program, name: string): WebGLUniformLocation | null {
+    let l = prog.uniforms.get(name);
+    if (l === undefined) {
+      l = this.gl.getUniformLocation(prog.program, name);
+      prog.uniforms.set(name, l);
+    }
+    return l;
+  }
+
   /**
    * Draws `source` through `passes` at w × h into `out` (a 2D canvas of that size).
    * Returns false when the source has no picture yet.
@@ -135,23 +159,22 @@ class Stage {
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
-    const list: (GlPass | { kind: 'copy'; u: Record<string, number> })[] = passes.length ? [...passes] : [{ kind: 'copy', u: {} }];
+    // Runs every frame: no arrays, closures or entry lists are created here.
+    const count = passes.length || 1;
     let input = this.source;
-    list.forEach((pass, i) => {
-      const last = i === list.length - 1;
+    for (let i = 0; i < count; i++) {
+      const pass = passes.length ? passes[i] : COPY_PASS;
+      const last = i === count - 1;
       const target = last ? null : this.target(i % 2, w, h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fb : null);
       gl.viewport(0, 0, w, h);
       const prog = this.program(pass.kind);
       gl.useProgram(prog.program);
-      const loc = (name: string) => {
-        if (!prog.uniforms.has(name)) prog.uniforms.set(name, gl.getUniformLocation(prog.program, name));
-        return prog.uniforms.get(name) ?? null;
-      };
-      gl.uniform1i(loc('uTexture'), 0);
-      gl.uniform2f(loc('uSize'), w, h);
-      for (const [name, v] of Object.entries(pass.u)) {
-        const l = loc(name);
+      gl.uniform1i(this.loc(prog, 'uTexture'), 0);
+      gl.uniform2f(this.loc(prog, 'uSize'), w, h);
+      for (const name in pass.u) {
+        const v = pass.u[name];
+        const l = this.loc(prog, name);
         if (!l) continue;
         if (typeof v === 'number') gl.uniform1f(l, v);
         else if (v.length === 2) gl.uniform2f(l, v[0], v[1]);
@@ -161,8 +184,58 @@ class Stage {
       gl.bindTexture(gl.TEXTURE_2D, input);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       if (target) input = target.tex;
-    });
+    }
 
+    return this.copyOut(out, w, h);
+  }
+
+  /**
+   * Draws a two-texture transition (K-5): `from` and `to` (same aspect as `out`) through one shader pass at
+   * out's size. Returns false when a source has no picture yet. Runs every frame: no allocations here.
+   */
+  renderTransition(kind: GlTransitionKind, from: TexImageSource, to: TexImageSource, u: Uniforms, out: HTMLCanvasElement): boolean {
+    const gl = this.gl;
+    const w = out.width;
+    const h = out.height;
+    if (!w || !h) return false;
+    if (this.canvas.width < w || this.canvas.height < h) {
+      this.canvas.width = Math.max(this.canvas.width, w);
+      this.canvas.height = Math.max(this.canvas.height, h);
+    }
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    try {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.source2);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, to);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.source);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, from);
+    } catch {
+      gl.activeTexture(gl.TEXTURE0);
+      return false;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    const prog = this.program(kind);
+    gl.useProgram(prog.program);
+    gl.uniform1i(this.loc(prog, 'uFrom'), 0);
+    gl.uniform1i(this.loc(prog, 'uTo'), 1);
+    for (const name in u) {
+      const v = u[name];
+      const l = this.loc(prog, name);
+      if (!l) continue;
+      if (typeof v === 'number') gl.uniform1f(l, v);
+      else if (v.length === 2) gl.uniform2f(l, v[0], v[1]);
+      else gl.uniform3f(l, v[0], v[1], v[2]);
+    }
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return this.copyOut(out, w, h);
+  }
+
+  private copyOut(out: HTMLCanvasElement, w: number, h: number) {
     const ctx = out.getContext('2d');
     if (!ctx) return false;
     // The default framebuffer was drawn at the bottom-left w × h of the (possibly larger) stage canvas.

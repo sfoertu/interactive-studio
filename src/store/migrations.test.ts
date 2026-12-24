@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { PRESET_DESIGNS } from '../lib/choiceDesign';
 import { resetProject } from '../test/helpers';
 import * as legacy from '../test/legacyProjects';
+import { fxFrame, glPasses } from '../lib/fx';
+import { layoutOverlayText, overlayAnimFrame } from '../lib/overlayText';
+import { buildLayout, computeFrame, transitionStyle } from '../lib/sequence';
 import { CUT, useProject, type SequenceItem } from './project';
 
 const KEY = 'interactive-studio:project';
@@ -100,5 +103,78 @@ describe('loading stored projects (rehydrate from localStorage)', () => {
     expect(Object.keys(stored.state).sort()).toEqual(
       ['activeClipId', 'aspectRatio', 'choiceDesign', 'clips', 'overlays', 'selectedItemId', 'selectedOverlayId', 'sequence', 'startClipId', 'tab', 'timelineZoom', 'title'].sort(),
     );
+  });
+});
+
+describe('projects from a newer build with unknown effect / transition kinds (K-1)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    resetProject();
+  });
+
+  const open = async () => {
+    localStorage.setItem(KEY, JSON.stringify({ state: legacy.v10FromNewerBuild(), version: CURRENT_VERSION }));
+    await useProject.persist.rehydrate();
+    return useProject.getState();
+  };
+  const unknownFx = () => legacy.v10FromNewerBuild().sequence[0].fx[0];
+
+  it('opens, lays out and renders every frame without a crash', async () => {
+    const s = await open();
+    expect(s.sequence[0].fx[0]).toEqual(unknownFx());
+    const lay = buildLayout(s.sequence, s.clips);
+    expect(lay.items[1].transitionKind).toBe('futureSweep');
+    for (let t = 0; t <= lay.total; t += 0.25) {
+      const frame = computeFrame(lay, t);
+      for (const it of lay.items) {
+        const u = t - it.start;
+        expect(() => fxFrame(it.fx, u, 1920)).not.toThrow();
+        expect(fxFrame(it.fx, u, 1920).active).not.toContain('futureGlow');
+        expect(glPasses(it.fx, u)).toEqual([]);
+      }
+      // The unknown transition plays as a crossfade, in the monitor and in the export (same function).
+      expect(transitionStyle(frame.kind, frame.fade, 'in')).toEqual(transitionStyle('crossfade', frame.fade, 'in'));
+    }
+  });
+
+  it('keeps the unknown values unchanged through edits and saving', async () => {
+    await open();
+    useProject.getState().setTitle('Edited in an older build');
+    let stored = JSON.parse(localStorage.getItem(KEY)!);
+    expect(stored.version).toBe(CURRENT_VERSION);
+    expect(stored.state.sequence[0].fx[0]).toEqual(unknownFx());
+    expect(stored.state.sequence[1].transition).toEqual(legacy.v10FromNewerBuild().sequence[1].transition);
+
+    // Edits on the copy move / clamp the effect like any other, but never drop or rewrite it.
+    const s = useProject.getState();
+    s.setItemSettings(s.sequence[0].id, { volume: 0.5 });
+    s.updateFx(s.sequence[0].id, 'fx-new', { start: 1.5 });
+    stored = JSON.parse(localStorage.getItem(KEY)!);
+    expect(stored.state.sequence[0].fx[0]).toEqual({ ...unknownFx(), start: 1.5 });
+  });
+
+  it('keeps overlay animations, known and unknown, and animates only the known part', async () => {
+    const s = await open();
+    const fixture = legacy.v10FromNewerBuild().overlays;
+    expect(s.overlays).toEqual(fixture);
+    const layout = layoutOverlayText(s.overlays[1], 1920, 54, (t) => t.length * 50);
+    for (let t = 0; t <= 6; t += 0.1) {
+      for (const o of s.overlays) expect(() => overlayAnimFrame(o, t, layout)).not.toThrow();
+    }
+    // The unknown entrance is drawn static; the known exit still runs.
+    expect(overlayAnimFrame(s.overlays[1], 1.05, layout)!.words.every((w) => w.opacity === 1 && w.scale === 1)).toBe(true);
+    expect(overlayAnimFrame(s.overlays[1], 4.99, layout)!.words[0].opacity).toBeLessThan(0.1);
+    useProject.getState().updateOverlay('o-future', { x: 40 });
+    const stored = JSON.parse(localStorage.getItem(KEY)!);
+    expect(stored.state.overlays[1]).toEqual({ ...fixture[1], x: 40 });
+  });
+
+  it('split hands the unknown effect to its part with its kind and settings', async () => {
+    const s = await open();
+    expect(s.splitItem(s.sequence[0].id, 2)).toBeTruthy();
+    const [first, second] = useProject.getState().sequence;
+    const { id: _id, start: _s, duration: _d, ...rest } = unknownFx();
+    expect(first.fx[0]).toMatchObject({ ...rest, id: 'fx-new', start: 1, duration: 1 });
+    expect(second.fx.find((e) => (e.kind as string) === 'futureGlow')).toMatchObject({ ...rest, start: 0, duration: 1 });
   });
 });

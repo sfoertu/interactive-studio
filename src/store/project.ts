@@ -80,7 +80,8 @@ export interface Clip {
   choiceDesign?: ChoiceDesign;
 }
 
-export type TransitionKind = 'crossfade' | 'dip' | 'slide' | 'wipe' | 'zoom';
+/** whipPan and lightStreaks are shader transitions (K-5, lib/transitionsGl.ts) with CSS fallbacks. */
+export type TransitionKind = 'crossfade' | 'dip' | 'slide' | 'wipe' | 'zoom' | 'whipPan' | 'lightStreaks';
 
 export const TRANSITION_LABELS: Record<TransitionKind, string> = {
   crossfade: 'Crossfade',
@@ -88,7 +89,18 @@ export const TRANSITION_LABELS: Record<TransitionKind, string> = {
   slide: 'Slide',
   wipe: 'Directional Wipe',
   zoom: 'Zoom',
+  whipPan: 'Whip Pan',
+  lightStreaks: 'Light Streaks',
 };
+
+/**
+ * Forward compatibility (K-1): a transition kind saved by a newer build is kept in the project unchanged and
+ * played as a crossfade (transitionStyle's default); the UI names it UNKNOWN_TRANSITION_LABEL.
+ */
+export const isKnownTransition = (kind: string): kind is TransitionKind =>
+  Object.prototype.hasOwnProperty.call(TRANSITION_LABELS, kind);
+export const UNKNOWN_TRANSITION_LABEL = 'Unavailable transition';
+export const transitionLabel = (kind: string) => (isKnownTransition(kind) ? TRANSITION_LABELS[kind] : UNKNOWN_TRANSITION_LABEL);
 
 /** Direction the edge of a Directional Wipe travels in (screen space). */
 export type WipeDirection = 'right' | 'left' | 'up' | 'down' | 'upRight' | 'upLeft' | 'downRight' | 'downLeft';
@@ -97,7 +109,11 @@ export interface Transition {
   fromItemId: string;
   duration: number;
   kind: TransitionKind;
-  /** Directional Wipe: edge direction (default right) and edge softness 0–1 (default 0.5). */
+  /**
+   * Directional Wipe: edge direction (default right) and edge softness 0–1 (default 0.5).
+   * Whip Pan: direction the pictures move, and motion blur (softness). Light Streaks: up / down = vertical
+   * streaks, and streak intensity (softness). Same optional fields, so persist stays v10.
+   */
   direction?: WipeDirection;
   softness?: number;
   /** Zoom: share of the transition spent zooming, 0.2–1 (default 0.8). */
@@ -124,12 +140,18 @@ export type FxKind =
   | 'glitch'
   | 'flash'
   | 'grain'
-  // WebGL shader effects (ported from pixi-filters, MIT — see THIRD_PARTY_NOTICES.md)
+  | 'kenBurns'
+  | 'crashZoom'
+  | 'lightLeak'
+  // WebGL shader effects (bloom … pixelate, vintageFilm ported from pixi-filters, MIT — see THIRD_PARTY_NOTICES.md;
+  // splitTone is our own shader)
   | 'bloom'
   | 'shockwave'
   | 'zoomBlur'
   | 'crt'
-  | 'pixelate';
+  | 'pixelate'
+  | 'vintageFilm'
+  | 'splitTone';
 
 /**
  * An animated effect on one timeline copy. `start` / `duration` are timeline seconds measured from the
@@ -166,6 +188,19 @@ export interface Overlay {
   image?: string;
   /** Logo only: width / height of the image. */
   aspect?: number;
+  /**
+   * Text only, optional (persist stays v10; missing = static): entrance / exit text animation and seconds per
+   * line or word. Values this build does not know are kept and drawn static (lib/overlayText.ts).
+   */
+  animation?: OverlayAnimation;
+}
+
+export type TextAnimKind = 'maskReveal' | 'wordSlam';
+
+export interface OverlayAnimation {
+  in?: TextAnimKind;
+  out?: TextAnimKind;
+  duration?: number;
 }
 
 /**

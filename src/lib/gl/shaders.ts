@@ -248,3 +248,118 @@ void main(void) {
   coord = pixelate(coord, vec2(b));
   gl_FragColor = texture2D(uTexture, (coord + 0.5 * b) / uSize);
 }`;
+
+/**
+ * Vintage Film — from src/old-film/old-film.frag (pixi-filters, commit bbad64db, MIT): sepia overlay, vignette,
+ * scratches and noise are pixi's. Adaptations: the filter area is the full frame (coord = vUv); the scratch width
+ * and noise grain are given in px of a 1280 px wide picture and scaled with the render width; the seed is set per
+ * 1/24 s from the clip time (glPasses), never randomly per draw. The gate weave and flicker are the CSS part.
+ */
+export const OLD_FILM = HEAD + /* glsl */ `
+uniform float uSepia;
+uniform vec2 uNoise;      // amount, grain size (px at 1280)
+uniform vec3 uScratch;    // brightness, density, width (px at 1280)
+uniform vec3 uVignetting; // size, alpha, blur
+uniform float uSeed;
+
+const float SQRT_2 = 1.414213;
+const vec3 SEPIA_RGB = vec3(112.0 / 255.0, 66.0 / 255.0, 20.0 / 255.0);
+
+float rand(vec2 co) {
+  return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+vec3 Overlay(vec3 src, vec3 dst) {
+  return vec3((dst.x <= 0.5) ? (2.0 * src.x * dst.x) : (1.0 - 2.0 * (1.0 - dst.x) * (1.0 - src.x)),
+              (dst.y <= 0.5) ? (2.0 * src.y * dst.y) : (1.0 - 2.0 * (1.0 - dst.y) * (1.0 - src.y)),
+              (dst.z <= 0.5) ? (2.0 * src.z * dst.z) : (1.0 - 2.0 * (1.0 - dst.z) * (1.0 - src.z)));
+}
+
+void main() {
+  vec4 finalColor = texture2D(uTexture, vUv);
+  vec3 color = finalColor.rgb;
+  float px = uSize.x / 1280.0;
+
+  if (uSepia > 0.0) {
+    float gray = (color.x + color.y + color.z) / 3.0;
+    vec3 grayscale = vec3(gray);
+    color = Overlay(SEPIA_RGB, grayscale);
+    color = grayscale + uSepia * (color - grayscale);
+  }
+
+  vec2 coord = vUv;
+
+  float vignette = uVignetting[0];
+  float vignetteAlpha = uVignetting[1];
+  float vignetteBlur = uVignetting[2];
+  if (vignette > 0.0) {
+    float outter = SQRT_2 - vignette * SQRT_2;
+    vec2 dir = vec2(vec2(0.5, 0.5) - coord);
+    dir.y *= uSize.y / uSize.x;
+    float darker = clamp((outter - length(dir) * SQRT_2) / (0.00001 + vignetteBlur * SQRT_2), 0.0, 1.0);
+    color.rgb *= darker + (1.0 - darker) * (1.0 - vignetteAlpha);
+  }
+
+  float scratch = uScratch[0];
+  float scratchDensity = uScratch[1];
+  float scratchWidth = uScratch[2];
+  if (scratchDensity > uSeed && scratch != 0.0) {
+    float phase = uSeed * 256.0;
+    float s = mod(floor(phase), 2.0);
+    float dist = 1.0 / scratchDensity;
+    float d = distance(coord, vec2(uSeed * dist, abs(s - uSeed * dist)));
+    if (d < uSeed * 0.6 + 0.4) {
+      float period = scratchDensity * 10.0;
+      float xx = coord.x * period + phase;
+      float aa = abs(mod(xx, 0.5) * 4.0);
+      float bb = mod(floor(xx / 0.5), 2.0);
+      float yy = (1.0 - bb) * aa + bb * (2.0 - aa);
+      float kk = 2.0 * period;
+      float dw = scratchWidth / 1280.0 * (0.75 + uSeed);
+      float dh = dw * kk;
+      float tine = (yy - (2.0 - dh));
+      if (tine > 0.0) {
+        float _sign = sign(scratch);
+        tine = s * tine / period + scratch + 0.1;
+        tine = clamp(tine + 1.0, 0.5 + _sign * 0.5, 1.5 + _sign * 0.5);
+        color.rgb *= tine;
+      }
+    }
+  }
+
+  float noise = uNoise[0];
+  float noiseSize = uNoise[1] * px;
+  if (noise > 0.0 && noiseSize > 0.0) {
+    vec2 pixelCoord = vUv * uSize;
+    pixelCoord.x = floor(pixelCoord.x / noiseSize);
+    pixelCoord.y = floor(pixelCoord.y / noiseSize);
+    float _noise = rand(pixelCoord * noiseSize * uSeed) - 0.5;
+    color += _noise * noise;
+  }
+
+  gl_FragColor = vec4(color, finalColor.a);
+}`;
+
+/**
+ * Split Tone — written for this project (not from pixi-filters): shifts the chroma of the shadows towards one
+ * colour and of the highlights towards another, keeping each pixel's luminance, with a balance that moves the
+ * pivot between them. Pure black and white are protected a little.
+ */
+export const SPLIT_TONE = HEAD + /* glsl */ `
+uniform vec3 uShadow;
+uniform vec3 uHighlight;
+uniform float uBalance; // −1 favours the shadow colour, +1 the highlight colour
+uniform float uAmount;
+
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+void main() {
+  vec4 c = texture2D(uTexture, vUv);
+  float l = dot(c.rgb, LUMA);
+  float pivot = 0.5 - 0.3 * uBalance;
+  float h = smoothstep(pivot - 0.3, pivot + 0.3, l);
+  vec3 tint = mix(uShadow, uHighlight, h);
+  vec3 chroma = tint - vec3(dot(tint, LUMA));
+  float keep = 1.0 - 2.4 * (l - 0.5) * (l - 0.5);
+  gl_FragColor = vec4(clamp(c.rgb + chroma * uAmount * keep, 0.0, 1.0), c.a);
+}`;

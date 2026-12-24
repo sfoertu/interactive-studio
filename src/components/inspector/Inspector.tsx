@@ -31,6 +31,7 @@ import {
   selectActiveClip,
   SPEEDS,
   TRANSITION_LABELS,
+  transitionLabel,
   useProject,
   type Clip,
   type Effects,
@@ -40,12 +41,21 @@ import {
 import { OfflineBadge, PanelHeader, StartBadge, Toggle } from '../ui';
 import { ChoicesEditor } from './ChoicesEditor';
 import { FxPanel } from './FxPanel';
-import { FX_LIBRARY } from '../../lib/fx';
+import { fxLabel } from '../../lib/fx';
+import { isGlTransition } from '../../lib/transitionsGl';
 import { ReadOnlyField, Section, Segmented, Slider } from './controls';
 import { OverlayInspector } from './OverlayInspector';
 import { TimeInput } from './TimeInput';
 
-const KINDS: TransitionKind[] = ['crossfade', 'dip', 'slide', 'wipe', 'zoom'];
+const KINDS: TransitionKind[] = ['crossfade', 'dip', 'slide', 'wipe', 'zoom', 'whipPan', 'lightStreaks'];
+
+/** Whip Pan: the direction the pictures move (the incoming one arrives from the opposite side). */
+const WHIP_DIRECTIONS: [WipeDirection, typeof ArrowRight, string][] = [
+  ['left', ArrowLeft, 'Pictures move left'],
+  ['right', ArrowRight, 'Pictures move right'],
+  ['up', ArrowUp, 'Pictures move up'],
+  ['down', ArrowDown, 'Pictures move down'],
+];
 
 const DIRECTION_ICONS: [WipeDirection, typeof ArrowRight][] = [
   ['upLeft', ArrowUpLeft],
@@ -85,7 +95,7 @@ function TransitionPanel({ item }: { item: TimelineItem }) {
             }`}
             title={TRANSITION_LABELS[k]}
           >
-            {k === 'wipe' ? 'Wipe' : TRANSITION_LABELS[k]}
+            {k === 'wipe' ? 'Wipe' : k === 'lightStreaks' ? 'Streaks' : TRANSITION_LABELS[k]}
           </button>
         ))}
       </div>
@@ -139,6 +149,73 @@ function TransitionPanel({ item }: { item: TimelineItem }) {
           />
           <p className="mt-2 text-[11px] text-fg-subtle">Share of the transition spent zooming into the outgoing clip before it fades.</p>
         </div>
+      )}
+      {item.transitionKind === 'whipPan' && (
+        <div className="mt-4 flex flex-col gap-4" data-testid="whip-settings">
+          <div>
+            <p className="mb-2 text-[12px] text-fg-muted">
+              Direction{' '}
+              <span className="text-fg">· {WHIP_DIRECTIONS.find(([d]) => d === ts.direction)?.[2] ?? 'Diagonal'}</span>
+            </p>
+            <div role="radiogroup" aria-label="Whip direction" className="grid w-[164px] grid-cols-4 gap-1">
+              {WHIP_DIRECTIONS.map(([d, Icon, label]) => (
+                <button
+                  key={d}
+                  type="button"
+                  role="radio"
+                  aria-checked={ts.direction === d}
+                  aria-label={label}
+                  title={label}
+                  data-testid={`whip-dir-${d}`}
+                  onClick={() => setSettings(item.id, { direction: d })}
+                  className={`grid h-9 place-items-center rounded-md border transition-colors ${
+                    ts.direction === d ? 'border-accent bg-accent text-white' : 'border-line bg-raised/60 text-fg-muted hover:text-fg'
+                  }`}
+                >
+                  <Icon className="size-4" />
+                </button>
+              ))}
+            </div>
+          </div>
+          <Slider
+            label="Motion blur"
+            value={Math.round(ts.softness * 100)}
+            min={0}
+            max={100}
+            step={5}
+            display={`${Math.round(ts.softness * 100)}%${Math.abs(ts.softness - 0.5) < 1e-3 ? ' · default' : ''}`}
+            onChange={(v) => setSettings(item.id, { softness: v / 100 })}
+          />
+        </div>
+      )}
+      {item.transitionKind === 'lightStreaks' && (
+        <div className="mt-4 flex flex-col gap-4" data-testid="streaks-settings">
+          <div>
+            <p className="mb-2 text-[12px] text-fg-muted">Streaks</p>
+            <Segmented
+              label="Streak orientation"
+              options={['horizontal', 'vertical'] as const}
+              value={ts.direction === 'up' || ts.direction === 'down' ? 'vertical' : 'horizontal'}
+              onChange={(v) => setSettings(item.id, { direction: v === 'vertical' ? 'up' : 'right' })}
+              render={(v) => (v === 'vertical' ? 'Vertical' : 'Horizontal')}
+              testIdPrefix="streaks"
+            />
+          </div>
+          <Slider
+            label="Intensity"
+            value={Math.round(ts.softness * 100)}
+            min={0}
+            max={100}
+            step={5}
+            display={`${Math.round(ts.softness * 100)}%${Math.abs(ts.softness - 0.5) < 1e-3 ? ' · default' : ''}`}
+            onChange={(v) => setSettings(item.id, { softness: v / 100 })}
+          />
+        </div>
+      )}
+      {isGlTransition(item.transitionKind) && (
+        <p className="mt-2 text-[11px] text-fg-subtle" data-testid="gl-transition-note">
+          Drawn with WebGL. Where WebGL is unavailable it plays as a {item.transitionKind === 'whipPan' ? 'blurred slide' : 'crossfade with a flash'}.
+        </p>
       )}
       <div className="mt-3 flex gap-2">
         <ReadOnlyField label="Start" value={formatTime(item.start)} testId="crossfade-start" />
@@ -224,7 +301,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
         <section data-testid="crossfade-inspector" className="border-b border-line bg-accent/[0.06] px-4 py-4">
           <div className="mb-1 flex items-center gap-2">
             <Clapperboard className="size-4 text-accent" strokeWidth={1.75} />
-            <h3 className="text-[13px] font-semibold text-fg">{TRANSITION_LABELS[item.transitionKind]}</h3>
+            <h3 className="text-[13px] font-semibold text-fg">{transitionLabel(item.transitionKind)}</h3>
           </div>
           <TransitionPanel item={item} />
         </section>
@@ -440,12 +517,12 @@ function ClipInspector({ clip }: { clip: Clip }) {
                     e.id === fxSelected ? 'border-accent bg-accent/15 text-fg' : 'border-amber-300/25 bg-amber-300/10 text-amber-100 hover:border-amber-300/50'
                   }`}
                 >
-                  {FX_LIBRARY[e.kind].label} · {formatTime(e.start)}–{formatTime(e.start + e.duration)}
+                  {fxLabel(e.kind)} · {formatTime(e.start)}–{formatTime(e.start + e.duration)}
                 </button>
               ))}
             </div>
           ) : (
-            <p className="text-[12px] text-fg-muted">No effects on this copy. Open the library to add Zoom In, Camera Shake and more.</p>
+            <p className="text-[12px] text-fg-muted">No effects on this copy. Open the library to add Slow Push, Ken Burns and more.</p>
           )
         ) : (
           needCopy

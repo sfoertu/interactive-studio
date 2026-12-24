@@ -10,11 +10,14 @@ import {
   itemAt,
   localTime,
   rangeForClip,
+  SAMPLE_EPSILON,
+  sampleTime,
   splitCheck,
   transitionStyle,
   wipeAt,
   wipeMask,
 } from './sequence';
+import { isKnownTransition, transitionLabel, UNKNOWN_TRANSITION_LABEL, type TransitionKind } from '../store/project';
 
 describe('buildLayout', () => {
   beforeEach(() => project(['a', 10], ['b', 6], ['c', 4]));
@@ -77,6 +80,38 @@ describe('itemAt / localTime / computeFrame', () => {
     expect(localTime(b, b.end + 5)).toBe(6);
   });
 
+  it('samples a still frame 1 ms past the exact source time, inside the trim', () => {
+    store().setTrim(itemId(1), { inPoint: 2 });
+    const b = layout().items[1];
+    expect(SAMPLE_EPSILON).toBe(0.001);
+    // Frame 50 at 30 fps (1.6667 s): the exact boundary is ambiguous; +1 ms lands inside that frame.
+    expect(sampleTime(b, b.start + 50 / 30)).toBeCloseTo(2 + 50 / 30 + 0.001, 9);
+    expect(sampleTime(b, b.start)).toBeCloseTo(2.001, 9);
+    expect(sampleTime(b, b.start - 5)).toBeCloseTo(2.001, 9);
+    expect(sampleTime(b, b.end)).toBeCloseTo(b.outPoint - 0.001, 9);
+    expect(sampleTime(b, b.end + 5)).toBeCloseTo(b.outPoint - 0.001, 9);
+  });
+
+  it('applies the offset in source time at every speed', () => {
+    for (const speed of [0.5, 1, 2]) {
+      store().setItemSettings(itemId(1), { speed });
+      const b = layout().items[1];
+      const t = b.start + 1.5;
+      expect(sampleTime(b, t) - localTime(b, t)).toBeCloseTo(0.001, 9);
+    }
+  });
+
+  it('is pure and never leaves the trim, even for a trim shorter than the offset', () => {
+    const b = layout().items[1];
+    expect(sampleTime(b, b.start + 2)).toBe(sampleTime(b, b.start + 2));
+    const tiny = { ...b, inPoint: 1, outPoint: 1.0015 };
+    for (const t of [b.start - 1, b.start, b.start + 0.0005, b.end]) {
+      const v = sampleTime(tiny, t);
+      expect(v).toBeGreaterThanOrEqual(1);
+      expect(v).toBeLessThanOrEqual(1.0015);
+    }
+  });
+
   it('reports crossfade progress and alternates the two video slots', () => {
     store().setOverlap(itemId(1), 2);
     const l = layout();
@@ -132,6 +167,17 @@ describe('transitionStyle', () => {
     expect(Number(out.transform?.match(/scale\(([\d.]+)\)/)?.[1])).toBeGreaterThan(1);
     expect(transitionStyle('zoom', 0, 'out').transform).toBeUndefined();
     expect(transitionStyle('zoom', 1, 'in').opacity).toBe(1);
+  });
+
+  it('a kind from a newer version plays as a crossfade, without a mask or transform (K-1)', () => {
+    const unknown = 'futureSweep' as TransitionKind;
+    for (const p of [0, 0.3, 0.5, 1]) {
+      expect(transitionStyle(unknown, p, 'in')).toEqual(transitionStyle('crossfade', p, 'in'));
+      expect(transitionStyle(unknown, p, 'out')).toEqual(transitionStyle('crossfade', p, 'out'));
+    }
+    expect(transitionLabel('futureSweep')).toBe(UNKNOWN_TRANSITION_LABEL);
+    expect(transitionLabel('dip')).toBe('Dip to Black');
+    expect(isKnownTransition('constructor')).toBe(false);
   });
 
   it('wipeAt follows the DirectionalWipe maths (hard edge)', () => {

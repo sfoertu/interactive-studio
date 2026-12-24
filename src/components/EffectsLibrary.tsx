@@ -7,7 +7,7 @@ import { formatTime } from '../lib/time';
 import { useMedia } from '../store/media';
 import { usePlayer } from '../store/player';
 import { useProject, type FxKind } from '../store/project';
-import { cssId, FxDefs, FxOverlay, fxPicture } from './editor/FxLayers';
+import { cssId, FxDefs, FxLeak, FxOverlay, fxPicture } from './editor/FxLayers';
 import { GlCanvas, useGl } from './editor/GlCanvas';
 
 const CARD_W = 112;
@@ -78,8 +78,10 @@ function EffectCard({ kind, thumb, disabled }: { kind: FxKind; thumb: string | n
 
   const cardFx = [{ id: 'card', kind, start: 0, duration: def.duration, intensity: DEFAULT_INTENSITY, params: defaultParams(kind) }];
   const frame = fxFrame(cardFx, t, CARD_W);
-  const pic = fxPicture(frame, id);
   const gl = useGl(Boolean(def.gl));
+  // The shader draws the card when WebGL runs; otherwise (no WebGL) the card shows the CSS stand-in.
+  const glReady = Boolean(def.gl && gl?.getStage());
+  const pic = fxPicture(frame, id, {}, !glReady);
   const source = useCardSource(def.gl ? thumb : null);
   const passes = def.gl ? glPasses(cardFx, t) : [];
   const start = () => {
@@ -107,20 +109,19 @@ function EffectCard({ kind, thumb, disabled }: { kind: FxKind; thumb: string | n
     >
       <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-black">
         <FxDefs id={id} frame={frame} />
-        {def.gl ? (
-          gl ? (
-            <GlCanvas
-              mod={gl}
-              getSource={() => source.canvas}
-              size={{ w: SRC_W, h: SRC_H }}
-              passes={passes}
-              className="absolute inset-0 size-full"
-              testId="fx-card-gl"
-              data={{ ready: String(source.ready) }}
-            />
-          ) : (
-            <div className="absolute inset-0 animate-pulse bg-white/[0.04]" aria-label="Loading WebGL preview" />
-          )
+        {glReady && gl ? (
+          <GlCanvas
+            mod={gl}
+            getSource={() => source.canvas}
+            size={{ w: SRC_W, h: SRC_H }}
+            passes={passes}
+            className="absolute inset-0 size-full"
+            testId="fx-card-gl"
+            data={{ ready: String(source.ready) }}
+            style={{ transform: pic.transform, filter: pic.filter }}
+          />
+        ) : def.gl && !gl ? (
+          <div className="absolute inset-0 animate-pulse bg-white/[0.04]" aria-label="Loading WebGL preview" />
         ) : (
           <div
             className="absolute inset-0 bg-cover bg-center"
@@ -128,6 +129,7 @@ function EffectCard({ kind, thumb, disabled }: { kind: FxKind; thumb: string | n
           />
         )}
         <FxOverlay frame={frame} />
+        <FxLeak frame={frame} />
         {playing && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-amber-300" aria-hidden />}
       </div>
       <div className="px-0.5 pb-0.5">
