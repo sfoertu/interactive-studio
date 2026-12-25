@@ -56,6 +56,12 @@ interface MediaState {
   /** Effect hidden on the editor monitor while the Inspector’s Before / After is held (never stored). */
   fxBypassId: string | null;
   setFxBypass: (id: string | null) => void;
+  /** Story Flow cards with a link form open (session only): the layout gives them room. */
+  flowFormOpen: Record<string, boolean>;
+  setFlowFormOpen: (clipId: string, open: boolean) => void;
+  /** Asks Story Flow to centre a node once it is on screen (nonce re-triggers it); cleared when handled. */
+  flowFocus: { clipId: string; nonce: number } | null;
+  requestFlowFocus: (clipId: string | null) => void;
   setUrl: (clipId: string, url: string) => void;
   removeUrl: (clipId: string) => void;
   beginImport: () => void;
@@ -93,6 +99,10 @@ export const useMedia = create<MediaState>()((set, get) => ({
   setFxHover: (fxHover, asset = null) => set({ fxHover, fxHoverAsset: fxHover ? asset : null }),
   fxBypassId: null,
   setFxBypass: (fxBypassId) => set({ fxBypassId }),
+  flowFormOpen: {},
+  setFlowFormOpen: (clipId, open) => set((s) => (Boolean(s.flowFormOpen[clipId]) === open ? s : { flowFormOpen: { ...s.flowFormOpen, [clipId]: open } })),
+  flowFocus: null,
+  requestFlowFocus: (clipId) => set((s) => ({ flowFocus: clipId ? { clipId, nonce: (s.flowFocus?.nonce ?? 0) + 1 } : null })),
   focusInspector: (section) => set((s) => ({ inspectorFocus: { section, nonce: (s.inspectorFocus?.nonce ?? 0) + 1 } })),
 
   selectTransition: (selectedTransitionId) => set({ selectedTransitionId }),

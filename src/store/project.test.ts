@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PRESET_DESIGNS } from '../lib/choiceDesign';
 import { itemId, layout, makeClip, project, seq, store } from '../test/helpers';
-import { choiceTitleRuns, choiceTransition, CUT, MAX_CHOICES, normalizeTransitions, playableChoices, sceneDesign } from './project';
+import { flowLinks, linkOptions, sceneNumbers } from '../lib/sceneOrder';
+import { holdTrimEnd } from '../lib/sequence';
+import { roundFrame } from '../lib/time';
+import { choiceTitleRuns, choiceTransition, CUT, MAX_CHOICES, MIN_TRIM, normalizeTransitions, playableChoices, pruneLinks, sceneDesign } from './project';
 
 const flash = (start: number, duration: number) => ({ kind: 'flash' as const, start, duration, intensity: 1, params: {} });
 
@@ -23,7 +26,56 @@ describe('timeline edits (ripple, trims, copies)', () => {
     store().setTrim(itemId(0), { outPoint: 99 });
     expect(seq()[0].outPoint).toBe(10);
     store().setTrim(itemId(0), { inPoint: 9.99 });
-    expect(seq()[0].inPoint).toBeCloseTo(9.9);
+    expect(seq()[0].inPoint).toBeCloseTo(9.8);
+  });
+
+  it('left-edge trim: In moves within 0 … Out − MIN_TRIM and drags back to the start', () => {
+    store().setTrim(itemId(1), { inPoint: 2.5 });
+    expect(seq()[1]).toMatchObject({ inPoint: 2.5, outPoint: 6 });
+    expect(layout().items[2].start).toBe(13.5); // ripple: 10 + (6 − 2.5)
+    store().setTrim(itemId(1), { inPoint: 50 });
+    expect(seq()[1].inPoint).toBeCloseTo(6 - MIN_TRIM);
+    store().setTrim(itemId(1), { inPoint: -3 });
+    expect(seq()[1].inPoint).toBe(0);
+    expect(layout().items[2].start).toBe(16);
+  });
+
+  it('right-edge trim: Out moves within In + MIN_TRIM … source duration and drags back to full length', () => {
+    store().setTrim(itemId(1), { inPoint: 1 });
+    store().setTrim(itemId(1), { outPoint: 4 });
+    expect(seq()[1]).toMatchObject({ inPoint: 1, outPoint: 4 });
+    store().setTrim(itemId(1), { outPoint: 0 });
+    expect(seq()[1].outPoint).toBeCloseTo(1 + MIN_TRIM);
+    expect(seq()[1].inPoint).toBe(1);
+    store().setTrim(itemId(1), { outPoint: 99 });
+    expect(seq()[1].outPoint).toBe(6);
+  });
+
+  it('a 0.5× copy trims in source seconds and its timeline length stays at least MIN_TRIM / speed', () => {
+    store().setItemSettings(itemId(0), { speed: 0.5 });
+    store().setTrim(itemId(0), { outPoint: 0.05 });
+    expect(layout().items[0].length).toBeCloseTo(MIN_TRIM / 0.5);
+  });
+
+  it('trim drags snap to whole frames (30 fps)', () => {
+    expect(roundFrame(1.2345)).toBeCloseTo(37 / 30);
+    store().setTrim(itemId(0), { inPoint: roundFrame(0.51) });
+    expect(seq()[0].inPoint * 30).toBeCloseTo(15);
+  });
+
+  it('while an In edge is dragged the display holds the Out end and later clips in place', () => {
+    const before = layout();
+    store().setTrim(itemId(1), { inPoint: 2 });
+    const after = layout();
+    const dt = before.items[1].end - after.items[1].end;
+    expect(dt).toBe(2);
+    const held = holdTrimEnd(after, 1, dt);
+    expect(held.items[0]).toBe(after.items[0]); // earlier clips untouched
+    expect(held.items[1].start).toBe(12); // the In edge moved right with the pointer
+    expect(held.items[1].end).toBe(before.items[1].end);
+    expect(held.items[2].start).toBe(before.items[2].start);
+    expect(held.total).toBe(before.total);
+    expect(holdTrimEnd(after, 1, 0)).toBe(after);
   });
 
   it('every placement of a clip keeps its own trim', () => {
@@ -49,12 +101,14 @@ describe('timeline edits (ripple, trims, copies)', () => {
     expect(seq().every((i) => !i.transition)).toBe(true);
   });
 
-  it('removing a clip removes its items, choice targets and Start scene', () => {
+  it('removing a clip removes its items, the links into it and Start scene', () => {
     store().addChoice('a', 'b', 'To B');
+    store().addChoice('a', 'c', 'To C');
     store().setStartClip('b');
     store().removeClip('b');
     expect(seq().map((i) => i.clipId)).toEqual(['a', 'c']);
-    expect(store().clips[0].choices[0].targetClipId).toBeNull();
+    // No empty "Not linked" row is left behind.
+    expect(store().clips[0].choices.map((c) => c.label)).toEqual(['To C']);
     expect(store().startClipId).toBeNull();
   });
 });
@@ -185,7 +239,7 @@ describe('interactive choices and routing', () => {
     const choices = store().clips[0].choices;
     expect(choices).toHaveLength(MAX_CHOICES);
     expect(choices[0].transition).toEqual(CUT);
-    expect(choices[1].label).toBe('Choice 2');
+    expect(choices[1].label).toBe('Button 2');
   });
 
   it('only choices with an existing target are playable', () => {
@@ -194,6 +248,50 @@ describe('interactive choices and routing', () => {
     store().addChoice('a', 'gone', 'Missing target');
     const s = store();
     expect(playableChoices(s.clips[0], s.clips).map((c) => c.label)).toEqual(['Valid']);
+  });
+
+  it('a scene never links to itself', () => {
+    store().addChoice('a', 'a', 'Loop');
+    // Not created at all: no empty row.
+    expect(store().clips[0].choices).toEqual([]);
+    store().addChoice('a', null, 'Go');
+    const id = store().clips[0].choices[0].id;
+    store().updateChoice('a', id, { targetClipId: 'b' });
+    store().updateChoice('a', id, { targetClipId: 'a' });
+    // Refused: the previous target stays.
+    expect(store().clips[0].choices[0].targetClipId).toBe('b');
+  });
+
+  it('pruneLinks drops links with no target, a missing scene or the scene itself', () => {
+    const s = store();
+    const a = { ...s.clips[0], choices: [
+      { id: 'ok', label: 'Ok', targetClipId: 'b' },
+      { id: 'self', label: 'Loop', targetClipId: 'a' },
+      { id: 'none', label: 'Empty', targetClipId: null },
+      { id: 'gone', label: 'Gone', targetClipId: 'zzz' },
+    ] };
+    const clips = [a, ...s.clips.slice(1)];
+    expect(pruneLinks(clips)[0].choices.map((c) => c.id)).toEqual(['ok']);
+    // Nothing to drop: the same array comes back.
+    expect(pruneLinks(s.clips)).toBe(s.clips);
+  });
+
+  it('self-links in stored data are never playable or drawn', () => {
+    const s = store();
+    const looped = { ...s.clips[0], choices: [{ id: 'x', label: 'Loop', targetClipId: 'a' }] };
+    const clips = [looped, ...s.clips.slice(1)];
+    expect(playableChoices(looped, clips)).toEqual([]);
+    expect(flowLinks(clips)).toEqual([]);
+  });
+
+  it('the Link to menu offers every other scene, and choosing one draws its line', () => {
+    const numbers = sceneNumbers(store().clips, 'a');
+    expect(linkOptions(store().clips[0], store().clips, numbers).map((o) => o.label)).toEqual(['2 · B', '3 · C']);
+    store().addChoice('a', null, 'Go');
+    expect(flowLinks(store().clips)).toEqual([]);
+    const id = store().clips[0].choices[0].id;
+    store().updateChoice('a', id, { targetClipId: 'c' });
+    expect(flowLinks(store().clips)).toEqual([{ id, source: 'a', target: 'c' }]);
   });
 
   it('pre-v6 choices without a transition play as a Cut', () => {

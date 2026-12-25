@@ -18,10 +18,11 @@ import {
   boundaryTime,
   effectsFilter,
   getLayout,
+  holdTrimEnd,
   useTimelineLayout,
   type TimelineItem,
 } from '../../lib/sequence';
-import { clamp, formatTime, roundTenth } from '../../lib/time';
+import { clamp, formatTime, roundFrame, roundTenth } from '../../lib/time';
 import { beginGesture, endGesture } from '../../store/history';
 import { useMedia } from '../../store/media';
 import { player, seekToTrimEdge, usePlayer } from '../../store/player';
@@ -66,17 +67,27 @@ function trackPointer(
   onMove: (ev: PointerEvent) => void,
   onUp?: (ev: PointerEvent) => void,
 ) {
-  const el = e.currentTarget;
-  el.setPointerCapture(e.pointerId);
+  // Listen on window, not on the pressed element: a drag often re-renders the timeline (selection, trims), and an
+  // element that unmounts mid-drag would otherwise take its listeners with it and freeze the gesture.
+  const id = e.pointerId;
+  try {
+    e.currentTarget.setPointerCapture(id);
+  } catch {
+    /* capture is only an optimisation */
+  }
+  const move = (ev: PointerEvent) => {
+    if (ev.pointerId === id) onMove(ev);
+  };
   const end = (ev: PointerEvent) => {
-    el.removeEventListener('pointermove', onMove);
-    el.removeEventListener('pointerup', end);
-    el.removeEventListener('pointercancel', end);
+    if (ev.pointerId !== id) return;
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', end);
+    window.removeEventListener('pointercancel', end);
     onUp?.(ev);
   };
-  el.addEventListener('pointermove', onMove);
-  el.addEventListener('pointerup', end);
-  el.addEventListener('pointercancel', end);
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
 }
 
 function WaveformPath({ peaks, className, style }: { peaks: number[]; className?: string; style?: CSSProperties }) {
@@ -170,7 +181,13 @@ function overlayLanes(overlays: { id: string; start: number; end: number }[]) {
 const overlayName = (o: Overlay) => (o.kind === 'logo' ? 'Logo' : o.text.trim() || (o.kind === 'title' ? 'Title' : 'Subtitle'));
 
 export function Timeline() {
-  const layout = useTimelineLayout();
+  const storeLayout = useTimelineLayout();
+  /** While an In edge is dragged: the dragged item's index and the display shift that holds its Out end in place. */
+  const [trimHold, setTrimHold] = useState<{ index: number; dt: number } | null>(null);
+  const layout = useMemo(
+    () => (trimHold ? holdTrimEnd(storeLayout, trimHold.index, trimHold.dt) : storeLayout),
+    [storeLayout, trimHold],
+  );
   const hasClips = useProject((s) => s.clips.length > 0);
   const zoom = useProject((s) => s.timelineZoom);
   const selectedItemId = useProject((s) => s.selectedItemId);
@@ -354,9 +371,15 @@ export function Timeline() {
     e.preventDefault();
     releaseFocus();
     player.pause();
+    // Any clip's edge can be grabbed: the drag selects that copy and trims it in one gesture.
+    useProject.getState().selectItem(item.id);
+    useMedia.getState().selectTransition(null);
+    useMedia.getState().selectFx(null);
+    clickRef.current = null;
     const startX = e.clientX;
-    const { inPoint, outPoint, speed } = item;
-    // Handles move in timeline seconds; In/Out are source seconds (× speed).
+    const { inPoint, outPoint, speed, end } = item;
+    // Handles move in timeline seconds; In/Out are source seconds (× speed). Values snap to frames so the edge
+    // follows the pointer smoothly; the store clamps them (0 … source duration, at least MIN_TRIM long).
     const perPx = pps > 0 ? speed / pps : 0;
     setScaleLock(duration);
     beginGesture();
@@ -365,10 +388,16 @@ export function Timeline() {
       (ev) => {
         const dt = (ev.clientX - startX) * perPx;
         const { setTrim } = useProject.getState();
-        setTrim(item.id, edge === 'in' ? { inPoint: roundTenth(inPoint + dt) } : { outPoint: roundTenth(outPoint + dt) });
+        setTrim(item.id, edge === 'in' ? { inPoint: roundFrame(inPoint + dt) } : { outPoint: roundFrame(outPoint + dt) });
         seekToTrimEdge(item.id, edge);
+        if (edge === 'in') {
+          // The store ripples later clips at once; on screen the Out end stays put until the pointer is released.
+          const now = getLayout().items.find((i) => i.id === item.id);
+          setTrimHold(now ? { index: now.index, dt: end - now.end } : null);
+        }
       },
       () => {
+        setTrimHold(null);
         setScaleLock(null);
         endGesture();
       },
@@ -500,6 +529,9 @@ export function Timeline() {
   };
 
   const totalW = contentW + PAD * 2;
+  // During an In-edge drag the playhead sits on the dragged edge, which is drawn shifted by the hold.
+  const heldFrom = trimHold ? storeLayout.items[trimHold.index]?.start : undefined;
+  const playheadView = trimHold && heldFrom !== undefined && currentTime >= heldFrom - 1e-6 ? currentTime + trimHold.dt : currentTime;
   const selected = layout.items.find((i) => i.id === selectedItemId) ?? null;
   const lineX = dropBoundary !== null ? x(boundaryTime(layout, dropBoundary)) : null;
 
@@ -755,6 +787,24 @@ export function Timeline() {
                 </div>
               );
             })}
+            {/* Edge grips on every copy, above the crossfade bands (a band covers both edges it joins); the selected
+                copy's handles sit above these. Only a clip's body slides / reorders. */}
+            {!reorder &&
+              layout.items.flatMap((item) =>
+                item.length * pps <= 30
+                  ? []
+                  : (['in', 'out'] as const).map((edge) => (
+                      <span
+                        key={`grip-${item.id}-${edge}`}
+                        data-testid={`item-edge-${edge}`}
+                        data-item-id={item.id}
+                        title={edge === 'in' ? 'Drag to trim the start' : 'Drag to trim the end'}
+                        onPointerDown={onTrimStart(item, edge)}
+                        className="absolute inset-y-2.5 z-[7] w-2.5 cursor-ew-resize touch-none rounded-sm hover:bg-white/25"
+                        style={{ left: edge === 'in' ? x(item.start) + 1 : x(item.end) - 11 }}
+                      />
+                    )),
+              )}
             {selected &&
               !reorder &&
               (['in', 'out'] as const).map((edge) => {
@@ -773,7 +823,7 @@ export function Timeline() {
                     data-testid={`trim-${edge}`}
                     onPointerDown={onTrimStart(selected, edge)}
                     onKeyDown={onTrimKey(selected, edge)}
-                    className={`absolute inset-y-2.5 z-10 flex w-2.5 cursor-ew-resize items-center justify-center bg-accent transition-shadow ${
+                    className={`absolute inset-y-2.5 z-10 flex w-2.5 cursor-ew-resize touch-none items-center justify-center bg-accent transition-shadow ${
                       edge === 'in' ? 'rounded-l-md' : 'rounded-r-md'
                     } ${trimPulse ? 'animate-pulse shadow-[0_0_0_3px_rgba(59,130,246,0.45)]' : ''}`}
                     style={{ left: hx }}
@@ -892,8 +942,14 @@ export function Timeline() {
               <span
                 key={edge}
                 onPointerDown={onTrimStart(selected, edge)}
-                className="absolute z-20 -translate-x-1/2 cursor-ew-resize rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white shadow"
-                style={{ left: edge === 'in' ? x(selected.start) : x(selected.end), top: RULER_H - 11 }}
+                data-testid={`trim-badge-${edge}`}
+                className="absolute z-20 cursor-ew-resize touch-none rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white shadow"
+                style={{
+                  left: edge === 'in' ? x(selected.start) : x(selected.end),
+                  top: RULER_H - 11,
+                  // Centred on their edges; on a short copy they sit outside the edges so they never overlap.
+                  transform: (selected.end - selected.start) * pps < 64 ? (edge === 'in' ? 'translateX(-100%)' : 'none') : 'translateX(-50%)',
+                }}
               >
                 {formatTime(edge === 'in' ? selected.inPoint : selected.outPoint)}
               </span>
@@ -912,10 +968,10 @@ export function Timeline() {
 
           {/* Playhead */}
           {hasItems && (
-            <div className="pointer-events-none absolute inset-y-0 z-30" style={{ left: x(currentTime) }}>
+            <div className="pointer-events-none absolute inset-y-0 z-30" style={{ left: x(playheadView) }}>
               <div className="absolute inset-y-0 -translate-x-1/2 border-l border-fg" />
               <span className="pointer-events-auto absolute top-1.5 -translate-x-1/2 cursor-ew-resize rounded-md bg-fg px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-canvas shadow">
-                {formatTime(currentTime)}
+                {formatTime(playheadView)}
               </span>
             </div>
           )}

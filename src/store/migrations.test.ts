@@ -106,6 +106,29 @@ describe('loading stored projects (rehydrate from localStorage)', () => {
   });
 });
 
+describe('loading drops links that cannot be followed', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    resetProject();
+  });
+
+  it('a current project with empty, missing or self links opens without them', async () => {
+    const state = migrate(legacy.v10(), 10) as { clips: { id: string; choices: { id: string; label: string; targetClipId: string | null }[] }[] };
+    const [a, b] = state.clips;
+    a.choices = [
+      { id: 'keep', label: 'To B', targetClipId: b.id },
+      { id: 'self', label: 'Loop', targetClipId: a.id },
+      { id: 'empty', label: 'Empty', targetClipId: null },
+    ];
+    b.choices = [{ id: 'gone', label: 'Gone', targetClipId: 'deleted-scene' }];
+    localStorage.setItem(KEY, JSON.stringify({ state, version: CURRENT_VERSION }));
+    await useProject.persist.rehydrate();
+    const s = useProject.getState();
+    expect(s.clips[0].choices.map((c) => c.id)).toEqual(['keep']);
+    expect(s.clips[1].choices).toEqual([]);
+  });
+});
+
 describe('projects from a newer build with unknown effect / transition kinds (K-1)', () => {
   beforeEach(() => {
     localStorage.clear();

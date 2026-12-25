@@ -24,6 +24,8 @@ import { useHistory } from '../../store/history';
 import { useMedia } from '../../store/media';
 import { MAX_ZOOM, useProject, type AspectRatio } from '../../store/project';
 import { Tooltip } from '../ui';
+import { LinkControl } from './LinkControl';
+import { LinkedStrip, useLinkedClips } from './LinkedStrip';
 import { Monitor } from './Monitor';
 import { Timeline } from './Timeline';
 
@@ -69,8 +71,9 @@ function TransportBar({ enabled }: { enabled: boolean }) {
     'flex size-9 items-center justify-center rounded-full text-fg transition-colors hover:bg-white/10 disabled:text-fg-subtle disabled:hover:bg-transparent';
 
   return (
-    <div className="grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center px-4">
-      <div className="flex items-center gap-1.5" role="group" aria-label="Aspect ratio">
+    <div className="grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-4">
+      <div className="flex min-w-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1.5" role="group" aria-label="Aspect ratio">
         {(['16:9', '9:16'] as AspectRatio[]).map((r) => (
           <button
             key={r}
@@ -86,6 +89,10 @@ function TransportBar({ enabled }: { enabled: boolean }) {
             {r}
           </button>
         ))}
+      </div>
+        <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-line" />
+        {/* Which clip the selected clip leads to (interactive stories), and that link's button settings. */}
+        <LinkControl />
       </div>
 
       <div className="flex items-center gap-2">
@@ -210,8 +217,8 @@ function Toolbar({ enabled }: { enabled: boolean }) {
         disabled={!enabled || !split.ok}
         tooltip={enabled ? split.reason : 'Add clips to the timeline first'}
       />
-      <ToolButton icon={ArrowLeftToLine} label="Mark In" onClick={markIn} disabled={!enabled} tooltip="Set the clip's In at the playhead (I)" />
-      <ToolButton icon={ArrowRightToLine} label="Mark Out" onClick={markOut} disabled={!enabled} tooltip="Set the clip's Out at the playhead (O)" />
+      <ToolButton icon={ArrowLeftToLine} label="Trim Start" onClick={markIn} disabled={!enabled} tooltip="Trim the clip's start to the playhead (I)" />
+      <ToolButton icon={ArrowRightToLine} label="Trim End" onClick={markOut} disabled={!enabled} tooltip="Trim the clip's end to the playhead (O)" />
       <ToolButton
         icon={WandSparkles}
         label="Effects"
@@ -264,10 +271,16 @@ function Toolbar({ enabled }: { enabled: boolean }) {
 export function EditorView() {
   const enabled = useTimelineLayout().items.length > 0;
 
+  const hasLinks = useLinkedClips().length > 0;
+
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1 px-5 pt-4">
-        <Monitor />
+      {/* The monitor, and beside it (only when the selected clip has links) the clips it leads to. */}
+      <div className="flex min-h-0 flex-1 gap-4 px-5 pt-4">
+        <div className="min-w-0 flex-1">
+          <Monitor align={hasLinks ? 'start' : 'center'} />
+        </div>
+        <LinkedStrip />
       </div>
       <TransportBar enabled={enabled} />
       <Toolbar enabled={enabled} />

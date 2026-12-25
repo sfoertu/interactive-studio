@@ -44,8 +44,11 @@ function FilePickerButton({ label, icon: Icon, onFiles, onPick, multiple = true 
   );
 }
 
-/** Editor monitor: the frame under the playhead, framed to the project aspect ratio. */
-export function Monitor() {
+/**
+ * Editor monitor: the frame under the playhead, framed to the project aspect ratio. Centred, or — with `align="start"`,
+ * when the linked clips list sits beside it — flush to the top-left of its area.
+ */
+export function Monitor({ align = 'center' }: { align?: 'center' | 'start' }) {
   const hasClips = useProject((s) => s.clips.length > 0);
   const aspect = useProject((s) => s.aspectRatio);
   const layout = useTimelineLayout();
@@ -112,7 +115,7 @@ export function Monitor() {
   }
 
   return (
-    <div ref={areaRef} className="flex size-full items-center justify-center">
+    <div ref={areaRef} className={`flex size-full ${align === 'start' ? 'items-start justify-start' : 'items-center justify-center'}`}>
       <div
         className="relative overflow-hidden rounded-lg bg-black ring-1 ring-line"
         style={{ width: box.width, height: box.height }}

@@ -1,7 +1,7 @@
 # Interactive Studio — Master SOP
 
 A browser-based, client-side desktop video editor for short video clips (`.mp4` / `.webm`) that produces
-**branching interactive stories**. **Story Flow** edits branching during post-production; **Preview** opens the
+**branching interactive stories**. the Editor's **Link to** control edits branching during post-production; **Preview** opens the
 full-screen interactive viewer overlay.
 
 ## Commands
@@ -14,7 +14,7 @@ full-screen interactive viewer overlay.
   version needs a new fixture and migration test. On Windows run it from `C:\…` (PowerShell); a lower-case `c:` working
   directory (Git Bash `/c/…`) makes Vitest load twice and fail with “failed to find the current suite”.
 - `npm run test:smoke [-- <url>]` — dependency-free browser smoke test (`scripts/smoke.mjs`, headless Edge / Chrome over
-  the DevTools protocol, throwaway profile) against a running `npm run dev`: empty state, import, Story Flow, Choice
+  the DevTools protocol, throwaway profile) against a running `npm run dev`: empty state, import, Editor Link to (no self-link, "Linked to 2"), Link Settings popover, edge-grip trim of an unselected clip under a crossfade, Choice
   Design Studio, branching Preview, 1080p export, reload recovery, legacy import, Projects dialog, duplicate / rename /
   open, recovery restore, project file, newer-version refusal, second tab read-only, clean console
 - `npm run licenses` — fails if the shipped dependency tree has anything but MIT / ISC or an approved exception with its notice
@@ -34,7 +34,7 @@ are **UI design references only**.
 All UI labels, buttons, tooltips, empty states and placeholders are in clean, natural **English**.
 Translations from the mockups: Medya → Media, Editör → Editor, Story Akışı → Story Flow, Önizle → Preview,
 Dışa Aktar → Export, Denetleyici → Inspector, Klipleri içe aktar → Import Clips, Başlangıç → Start,
-İnteraktif Seçenekler → Interactive Choices, Seçenek ekle → + Add Choice, Giriş / Çıkış → In / Out,
+İnteraktif Seçenekler → Interactive Choices, Seçenek ekle → Link to (Editor), Giriş / Çıkış → In / Out,
 Ses Düzeyi → Volume, Renk Filtresi → Color Filter, Sahne Geçişi → Transition,
 Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için bir klip seç → Select a clip to edit.
 
@@ -69,7 +69,6 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
 ## 4. Design system (Apple / Linear / Stripe aesthetic)
 
 - Layout: `48px` top header, `260px` left Media Bin, flexible center canvas, `300px` right Inspector.
-  Switching Editor ⇄ Story Flow keeps the top bar and side panels locked in place.
 - Colors: canvas `#09090B`; panels `#111114` / `#18181B`; borders `1px solid rgba(255,255,255,0.08)`;
   primary text `#FAFAFA`; secondary text `#A1A1AA`; active controls & edges `#3B82F6`.
 - Typography: Inter; `tabular-nums` for all timecodes and durations.
@@ -86,7 +85,12 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
    line). Timeline clips can be dragged to reorder; trimming or removing a clip ripples later clips to close the gap.
    Editor **Play** runs the whole sequence: at an item's Out it continues from the next item's In. Each timeline item
    (even repeated uses of one video) has its own In/Out; the selected item's handles and the Inspector's In/Out
-   inputs are two-way bound. Preview uses the played item's range; a clip reached by a choice uses its first
+   inputs are two-way bound. **Trim drag** (10 px ew-resize grips on both edges of every copy; grabbing an unselected copy's edge selects it and
+   trims in the same drag; the grips sit above crossfade bands — only the body slides / reorders, a band is grabbed
+   between the grips or by its label): values snap to frames (1/30 s, `roundFrame`) and update
+   live (bar, Inspector, playback range); In stays within 0 … Out − `MIN_TRIM` (0.2 s), Out within In + `MIN_TRIM` …
+   the source duration; one undo step per drag. While the In edge is dragged it follows the pointer and the copy's Out
+   end and later clips stay put on screen (`holdTrimEnd`, display only); the ripple shows on release. Preview uses the played item's range; a clip reached by a choice uses its first
    timeline placement, or the whole clip if it isn't on the timeline.
    **Crossfade:** dragging a clip's body left onto the previous clip creates a crossfade over the overlap (blue band
    + live "Crossfade · n s" label); dragging back to the contact point removes it; dragging ~24 px past either limit
@@ -167,7 +171,7 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
    0–1 amounts read as percentages. All of this is UI only (no stored field, persist stays v10). The timeline toolbar's
    labels collapse to icons when the centre column is narrower than 50 rem, so it never runs under the Inspector.
    **Double-click menu** on a timeline item (`ClipMenu`): Delete, Trim (highlights handles + Inspector In/Out), Split
-   (at the playhead; disabled outside the item, within 0.1 s of its edges or inside a transition — the outgoing
+   (at the playhead; disabled outside the item, within 0.2 s (`MIN_TRIM`) of its edges or inside a transition — the outgoing
    transition moves to the second part), Effects (opens the library), Color, **Download Last Frame** (`lib/frameGrab.ts`:
    a hidden <video> seeks to Out − 1 ms of the copy's trim and saves that raw source frame as `<clip name>-son-kare.png` at the
    source resolution — no transition, neighbour, colour, effects or overlays; playhead untouched; an offline source shows
@@ -190,22 +194,48 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
    **Undo / redo** (`store/history.ts`): Ctrl/⌘+Z, Ctrl/⌘+Shift+Z (Ctrl+Y) and toolbar buttons cover the sequence,
    overlays and choice design / choice text; a drag, slider movement or focused text edit is one step (`beginGesture`/`endGesture`). Media library
    actions (import, rename, adding / removing choices, targets) are not undoable.
-5. **Shared active clip:** Media Bin, Editor, Story Flow and Inspector share one `activeClipId`; persists across tabs.
-6. **Inspector:** clip header, Set as Start Scene toggle, In/Out, collapsible Speed / Audio / Effects / Color (opened on demand,
-   e.g. from the double-click menu), Interactive Choices, Transition. A selected animated effect shows its panel on top. Selecting an overlay shows the overlay Inspector
+5. **Shared active clip:** Media Bin, Editor (Link to) and Inspector share one `activeClipId`.
+6. **Inspector:** clip header, Set as Start Scene toggle (the only place to set it), In/Out, collapsible Speed / Audio / Effects / Color (opened on demand,
+   e.g. from the double-click menu), Interactive Choices (a one-line summary with the Link to menu's clip numbers —
+   "Linked to 2", "Linked to 2, 3", "Not linked" — and, with buttons, a quiet **Advanced button design** link that opens the
+   Choice Design Studio), Transition. A selected animated effect shows its panel on top. Selecting an overlay shows the overlay Inspector
    (timing, text / size / colour / position, logo size / position).
-7. **Story Flow (optional branching only — plain editing needs no Start scene or choices):** each clip is a node card (thumbnail, title, duration, Start badge). Smooth `#3B82F6` edges from
-   each choice handle to its target. Inspector target changes update the graph; graph connections update the Inspector.
+7. **Links (optional branching — plain editing needs no Start scene or links), in the Editor:** there is no separate
+   Story Flow tab (the header has no workspace tabs; a project saved on the old `tab: 'flow'` opens in the Editor). The
+   transport bar under the monitor carries, after the aspect toggle, **Link to** (`editor/LinkControl.tsx`) for the selected
+   clip (`activeClipId`, so picking a clip in Media or on the timeline updates it): a listbox opening upward over the
+   monitor with **None (Not linked)** and every other clip as "N · name" — never the clip itself. Clip numbers are stable,
+   the Media order (`clipNumbers`), and the Inspector summary uses the same ones. Choosing a clip sets the clip's
+   **primary link** (its first choice that leads to another clip, `primaryLink`): created if missing (default label
+   "Button N"), else its target changes; None removes it. Other links stay and show as a "+N" badge. When linked, a
+   **Link Settings** gear opens a popover with the shared form (`components/LinkForm.tsx`, `ButtonForm` without its target
+   field): Button Text (trash top right), Style Solid | Outline | Glass + colour pill (swatches / hex; clicking the active
+   style again returns to the scene's design), Cut | Fade + duration, button effect (None / Sparkle flash / Glow pulse /
+   Scale pop), Cancel / Save Button — one undo step (adding / removing and targets stay non-undoable); Esc or an outside
+   click closes it. Beside the monitor, **only when the selected clip has links**, `editor/LinkedStrip.tsx` shows a w-52 column headed
+   "Leads to", top-aligned and scrolling, one card per link sorted by clip number (`linkedClips`): the target's aspect-video
+   thumbnail, the navy number badge on the top-left outer corner, its duration (bottom right), the video name below
+   (truncated, full name on hover) and a × on hover that unlinks (`removeChoice`). Clicking a card selects that clip
+   (`focusClip`: playhead to its first timeline copy). With links the monitor moves flush to the top-left of its area
+   (`Monitor align="start"`); without them it stays centred. The data keeps `choices` / `Choice` (v10) with the optional `buttonStyle` / `color` / `effect` (no
+   migration; missing = the scene's design). `ChoiceButtons` draws them through `lib/buttonLook.ts` (surface, border, text
+   contrast, accent only — image frames, stamps and flagship art keep their own look); effects play in Preview on hover /
+   press, never in thumbnails or under reduced motion. **A scene never links to itself**: `addChoice` creates nothing,
+   `updateChoice` keeps the old target, and every load (persist `merge`, any schema version) runs `pruneLinks`, which removes
+   choices with no target, a missing scene or the scene itself; removing a scene removes the links into it;
+   `linkTarget` / `playableChoices` ignore self-links and the Studio's Behavior target menu leaves the scene out.
+   **Retired Story Flow canvas:** `components/flow/` (cards, `FlowLinks`, `ChoiceEdge` with `lib/flowRoute.ts`) and
+   `lib/sceneOrder.ts`'s `flowColumns` / `sceneNumbers` / `flowLinks` stay in the repo, unmounted and not in the bundle, with
+   `@xyflow/react` still a dependency; removing them (and the package) is a separate owner decision.
 8. **Preview (full-screen overlay):** starts at the optional Start scene, else the first timeline clip, and plays
    In → Out. A scene with choices then holds its last frame and shows subtle glassmorphic choice buttons
    (framer-motion); a choice starts the target clip at its In point with the choice's **transition**: **Cut** (default;
    pre-v6 choices migrate to it) or **Crossfade** (0.1–2 s, capped at the target's length) — the target fades in over
    the held frame, opacity = its clip time / duration, its effects running from clip time 0. Two alternating
-   `<video>` slots (`BranchingPreview`) make this work. Set per choice in Story Flow node rows and in the Inspector's
-   Interactive Choices (`ChoiceTransitionControl`). A scene without choices continues with the next timeline clip; the end of the
+   `<video>` slots (`BranchingPreview`) make this work. Set per link in the Editor's Link Settings (Cut | Fade) or the Studio's Behavior category (`ChoiceTransitionControl`). A scene without choices continues with the next timeline clip; the end of the
    timeline offers Restart and Back to Editor.
-9. **Choice Design** (`lib/choiceDesign.ts`, `components/ChoiceDesignPanel.tsx`, `components/ChoiceButtons.tsx`): Inspector →
-   Interactive Choices → **Design Choices** opens the **Choice Design Studio** (`ChoiceDesignPanel.tsx` is the shell; parts in
+9. **Choice Design** (`lib/choiceDesign.ts`, `components/ChoiceDesignPanel.tsx`, `components/ChoiceButtons.tsx`): the Inspector's
+   **Advanced button design** link opens the **Choice Design Studio** (`ChoiceDesignPanel.tsx` is the shell; parts in
    `components/choiceStudio/`, shared through `StudioContext`). Left rail: **Design · Text · Style · Layout · Animation · Behavior ·
    Scene** (keys 1–7; one category at a time, the last one is remembered for the session). Centre: the stage — the scene's real
    choice buttons over its trimmed last frame (first timeline copy, `captureLastFrame`), same size in every category; click a

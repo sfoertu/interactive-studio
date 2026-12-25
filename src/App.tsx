@@ -6,7 +6,6 @@ import { ProjectsDialog } from './components/ProjectsDialog';
 import { SettingsDialog } from './components/SettingsDialog';
 import { ChoiceDesignPanel } from './components/ChoiceDesignPanel';
 import { EditorView, markIn, markOut } from './components/editor/EditorView';
-const StoryFlow = lazy(() => import('./components/flow/StoryFlow').then((m) => ({ default: m.StoryFlow })));
 const PreviewOverlay = lazy(() => import('./components/preview/PreviewOverlay').then((m) => ({ default: m.PreviewOverlay })));
 import { Header } from './components/Header';
 import { Inspector } from './components/inspector/Inspector';
@@ -172,7 +171,6 @@ function DropOverlay() {
 }
 
 export default function App() {
-  const tab = useProject((s) => s.tab);
   const previewOpen = useMedia((s) => s.previewOpen);
   const exportOpen = useMedia((s) => s.exportOpen);
   const settingsOpen = useMedia((s) => s.settingsOpen);
@@ -187,13 +185,7 @@ export default function App() {
       <div className="flex min-h-0 flex-1">
         <MediaBin />
         <main className="flex min-w-0 flex-1 flex-col bg-canvas">
-          {tab === 'editor' ? (
-            <EditorView />
-          ) : (
-            <Suspense fallback={<div className="h-full bg-canvas" />}>
-              <StoryFlow />
-            </Suspense>
-          )}
+          <EditorView />
         </main>
         <Inspector />
       </div>

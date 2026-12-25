@@ -1,15 +1,10 @@
 import { FolderOpen, Pencil, Play, Settings, Share } from 'lucide-react';
 import { useState } from 'react';
 import { useMedia } from '../store/media';
-import { useProject, type WorkspaceTab } from '../store/project';
+import { useProject } from '../store/project';
 import { player } from '../store/player';
 import { useLibrary } from '../store/library';
 import { Tooltip } from './ui';
-
-const TABS: { id: WorkspaceTab; label: string }[] = [
-  { id: 'editor', label: 'Editor' },
-  { id: 'flow', label: 'Story Flow' },
-];
 
 function Logo() {
   return (
@@ -96,8 +91,6 @@ function SaveStatus() {
 }
 
 export function Header() {
-  const tab = useProject((s) => s.tab);
-  const setTab = useProject((s) => s.setTab);
   const clips = useProject((s) => s.clips);
   const startClipId = useProject((s) => s.startClipId);
   const sequence = useProject((s) => s.sequence);
@@ -136,22 +129,6 @@ export function Header() {
         <SaveStatus />
       </div>
 
-      <nav className="absolute inset-y-0 left-1/2 flex -translate-x-1/2 items-stretch gap-6" aria-label="Workspace">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            aria-current={tab === t.id ? 'page' : undefined}
-            className={`relative px-1 text-[13px] font-medium transition-colors ${
-              tab === t.id ? 'text-fg' : 'text-fg-muted hover:text-fg'
-            }`}
-          >
-            {t.label}
-            {tab === t.id && <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-accent" />}
-          </button>
-        ))}
-      </nav>
 
       <div className="ml-auto flex items-center gap-2">
         <Tooltip label={previewBlocked ?? startClipId ? 'Play the story from the Start scene' : 'Play the timeline full screen'} align="end">

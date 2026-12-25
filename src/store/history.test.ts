@@ -46,6 +46,15 @@ describe('undo / redo', () => {
     expect(store().clips[0].choices[0].label).toBe('Go');
     expect(store().clips[0].choices).toHaveLength(1);
 
+    // Saving a button in Story Flow (text + own look) is one step.
+    beginGesture();
+    store().updateChoice('a', choiceId, { label: 'Board', buttonStyle: 'glass', color: '#DB2777', effect: 'glow' });
+    endGesture();
+    undo();
+    expect(store().clips[0].choices[0]).toMatchObject({ label: 'Go', buttonStyle: undefined, color: undefined, effect: undefined });
+    redo();
+    expect(store().clips[0].choices[0]).toMatchObject({ label: 'Board', buttonStyle: 'glass', effect: 'glow' });
+
     const overlay = store().addOverlay({ kind: 'title', start: 0, end: 2, text: 'T', size: 8, color: '#ffffff', x: 50, y: 50 });
     undo();
     expect(store().overlays.find((o) => o.id === overlay)).toBeUndefined();

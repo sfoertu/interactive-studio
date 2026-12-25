@@ -22,18 +22,21 @@ export function BehaviorPanel() {
               <div className="relative">
                 <select
                   aria-label="Target clip"
-                  value={choice.targetClipId ?? ''}
+                  value={choice.targetClipId && choice.targetClipId !== clip.id ? choice.targetClipId : ''}
                   onChange={(e) => updateChoice(clip.id, choice.id, { targetClipId: e.target.value || null })}
                   className="h-8 w-full appearance-none rounded-md border border-line-strong bg-panel pl-2 pr-7 text-[12px] text-fg outline-none focus:border-accent"
                 >
                   <option value="" disabled>
                     Choose target clip…
                   </option>
-                  {clips.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.id === clip.id ? `${c.name} (this scene)` : c.name}
-                    </option>
-                  ))}
+                  {/* A scene never links to itself, so it is not offered. */}
+                  {clips
+                    .filter((c) => c.id !== clip.id)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
                 </select>
                 <ChevronDown className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-fg-muted" />
               </div>

@@ -143,3 +143,12 @@
 .story-flow .react-flow__attribution {
   display: none;
 }
+/* A link line's start: an invisible, non-interactive anchor (links are chosen in the card's form, not dragged). */
+.story-flow .react-flow__handle.flow-handle-anchor {
+  opacity: 0;
+  pointer-events: none;
+}
+/* The scene's entry point: a quiet dot where lines arrive, never a drag target. */
+.story-flow .react-flow__handle.react-flow__handle-left {
+  cursor: default;
+}

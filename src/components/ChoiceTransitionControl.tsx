@@ -37,7 +37,7 @@ export function ChoiceTransitionControl({ clipId, choice, compact = false }: { c
     <div className={`nodrag nopan flex shrink-0 items-center gap-1 ${compact ? '' : 'w-full'}`} data-testid="choice-transition">
       <div
         role="radiogroup"
-        aria-label={`Transition for ${choice.label || 'choice'}`}
+        aria-label={`Transition for ${choice.label || 'button'}`}
         className={`flex rounded-md border border-line bg-panel/80 p-0.5 ${compact ? '' : 'flex-1'}`}
       >
         {KINDS.map(({ kind, label, title }) => (

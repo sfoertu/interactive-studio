@@ -4,7 +4,7 @@ import { useProject, type Overlay, type ProjectState, type SequenceItem } from '
 
 /**
  * Undo / redo for timeline edits — the sequence (order, trims, transitions, speed, audio, colour) and the
- * overlay track — and for choice design: the project / scene designs and each choice's title, subtitle and stamp.
+ * overlay track — and for choice design: the project / scene designs and each choice's title, subtitle, stamp and own button look.
  * Other media-library changes (import, rename, choice targets) are not part of it.
  *
  * Every change becomes one history step, except inside a gesture (a drag, a slider movement, typing into a
@@ -15,6 +15,9 @@ interface ChoiceText {
   title?: RichRun[];
   subtitle?: string;
   stamp?: StampName;
+  buttonStyle?: string;
+  color?: string;
+  effect?: string;
 }
 interface DesignDoc {
   project: ChoiceDesign;
@@ -30,7 +33,7 @@ function designOf(s: ProjectState): DesignDoc {
   const scenes: DesignDoc['scenes'] = {};
   for (const c of s.clips) {
     const text: Record<string, ChoiceText> = {};
-    for (const ch of c.choices) text[ch.id] = { label: ch.label, title: ch.title, subtitle: ch.subtitle, stamp: ch.stamp };
+    for (const ch of c.choices) text[ch.id] = { label: ch.label, title: ch.title, subtitle: ch.subtitle, stamp: ch.stamp, buttonStyle: ch.buttonStyle, color: ch.color, effect: ch.effect };
     scenes[c.id] = { design: c.choiceDesign, text };
   }
   return { project: s.choiceDesign, scenes };
@@ -50,7 +53,11 @@ function sameDesign(a: DesignDoc, b: DesignDoc) {
     for (const cid in x.text) {
       const p = x.text[cid];
       const q = y.text[cid];
-      if (q && (p.label !== q.label || p.title !== q.title || p.subtitle !== q.subtitle || p.stamp !== q.stamp)) return false;
+      if (
+        q &&
+        (p.label !== q.label || p.title !== q.title || p.subtitle !== q.subtitle || p.stamp !== q.stamp || p.buttonStyle !== q.buttonStyle || p.color !== q.color || p.effect !== q.effect)
+      )
+        return false;
     }
   }
   return true;

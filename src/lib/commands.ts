@@ -49,6 +49,7 @@ export function fxTarget() {
  * copy's start, with the effect's default length (clamped to the copy). Selects the new effect.
  * `asset`: the texture-pack image of a `texture` effect.
  */
+
 export function applyFx(kind: FxKind, asset?: string) {
   const item = fxTarget();
   if (!item) return null;

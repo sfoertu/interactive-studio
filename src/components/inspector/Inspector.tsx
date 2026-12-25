@@ -39,7 +39,7 @@ import {
   type WipeDirection,
 } from '../../store/project';
 import { OfflineBadge, PanelHeader, StartBadge, Toggle } from '../ui';
-import { ChoicesEditor } from './ChoicesEditor';
+import { clipNumbers, linkSummary } from '../../lib/sceneOrder';
 import { FxPanel } from './FxPanel';
 import { effectLabel } from '../../lib/fx';
 import { useTexturePack } from '../../lib/texturePack';
@@ -579,10 +579,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
       </Section>
 
       <Section icon={Split} title="Interactive Choices">
-        <p className="-mt-1.5 mb-3 text-[11px] text-fg-muted">
-          Optional branching. Without choices, playback continues to the next timeline clip.
-        </p>
-        <ChoicesEditor clip={clip} />
+        <ChoicesSummary clip={clip} />
       </Section>
 
       <Section icon={Clapperboard} title="Transition" sectionRef={refs.transition} highlight={highlight === 'transition'} testId="transition-section">
@@ -605,6 +602,32 @@ function ClipInspector({ clip }: { clip: Clip }) {
           </>
         )}
       </Section>
+    </div>
+  );
+}
+
+/** Links are set with the Link to control under the monitor; the Inspector says where this clip leads. */
+function ChoicesSummary({ clip }: { clip: Clip }) {
+  const clips = useProject((s) => s.clips);
+  const n = clip.choices.length;
+  // Same clip numbers as the Editor's Link to menu.
+  const text = linkSummary(clip, clipNumbers(clips));
+  return (
+    <div>
+      <p data-testid="choices-summary" className="truncate text-[12px] text-fg-muted">
+        {text}
+      </p>
+      {n > 0 && (
+        // The full Choice Design Studio (presets, frames, stamps, animation) for this scene's buttons.
+        <button
+          type="button"
+          data-testid="design-choices"
+          onClick={() => useMedia.getState().setChoiceDesignClip(clip.id)}
+          className="mt-2 text-[12px] font-medium text-blue-300 hover:text-blue-200"
+        >
+          Advanced button design
+        </button>
+      )}
     </div>
   );
 }

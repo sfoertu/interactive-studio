@@ -5,7 +5,8 @@ import { projectStorage } from '../lib/projectStorage';
 import { clamp } from '../lib/time';
 import { DEFAULT_DESIGN, editRuns, isStamp, normalizeDesign, normalizeRuns, PRESET_DESIGNS, runsText, type ChoiceDesign, type RichRun, type StampName } from '../lib/choiceDesign';
 
-export const MIN_TRIM = 0.1;
+/** Shortest a timeline copy can be trimmed to (source seconds); also the split guard at a copy's edges. */
+export const MIN_TRIM = 0.2;
 export const MAX_CHOICES = 4;
 export const MAX_ZOOM = 8;
 export const SPEEDS = [0.5, 1, 2] as const;
@@ -41,6 +42,12 @@ export interface Choice {
   subtitle?: string;
   /** Ready-made stamp graphic shown instead of the drawn button (absent = text button). Optional: older projects need no migration. */
   stamp?: StampName;
+  /** Own button look from Story Flow (lib/buttonLook.ts): Solid / Outline / Glass. Absent = the scene's Choice Design. Optional (v10). */
+  buttonStyle?: string;
+  /** Colour of the own button look (#RRGGBB). */
+  color?: string;
+  /** Hover / click effect in Preview: none, sparkle, glow, pop. Optional (v10). */
+  effect?: string;
 }
 
 /** The title runs of a choice (plain label when it has no formatting). */
@@ -458,18 +465,10 @@ export const useProject = create<ProjectState>()(
 
       removeClip: (id) =>
         set((s) => {
+          // Links into the removed scene go with it: no empty, unlinked rows are left behind.
           const clips = s.clips
             .filter((c) => c.id !== id)
-            .map((c) =>
-              c.choices.some((ch) => ch.targetClipId === id)
-                ? {
-                    ...c,
-                    choices: c.choices.map((ch) =>
-                      ch.targetClipId === id ? { ...ch, targetClipId: null } : ch,
-                    ),
-                  }
-                : c,
-            );
+            .map((c) => (c.choices.some((ch) => ch.targetClipId === id) ? { ...c, choices: c.choices.filter((ch) => ch.targetClipId !== id) } : c));
           const sequence = normalizeTransitions(s.sequence.filter((item) => item.clipId !== id));
           return {
             clips,
@@ -529,7 +528,8 @@ export const useProject = create<ProjectState>()(
       setStartClip: (startClipId) => set({ startClipId }),
 
       addChoice: (clipId, targetClipId = null, label) =>
-        set((s) => ({
+        // A scene never links to itself: such a link is not created at all.
+        targetClipId === clipId ? undefined : set((s) => ({
           clips: mapClip(s.clips, clipId, (c) =>
             c.choices.length >= MAX_CHOICES
               ? c
@@ -539,7 +539,7 @@ export const useProject = create<ProjectState>()(
                     ...c.choices,
                     {
                       id: crypto.randomUUID(),
-                      label: label ?? `Choice ${c.choices.length + 1}`,
+                      label: label ?? `Button ${c.choices.length + 1}`,
                       targetClipId,
                       transition: { ...CUT },
                     },
@@ -555,6 +555,8 @@ export const useProject = create<ProjectState>()(
             choices: c.choices.map((ch) => {
               if (ch.id !== choiceId) return ch;
               const next = { ...ch, ...patch };
+              // A scene never links to itself: such a target is refused and the old one kept.
+              if (patch.targetClipId === clipId) next.targetClipId = ch.targetClipId === clipId ? null : ch.targetClipId;
               // Editing the plain label keeps the title's formatting on the unchanged characters.
               if (patch.label !== undefined && ch.title && !patch.title) next.title = editRuns(choiceTitleRuns(ch), patch.label);
               return next;
@@ -812,6 +814,13 @@ export const useProject = create<ProjectState>()(
       version: CURRENT_SCHEMA,
       // Loaded explicitly at startup (store/library.ts) once the project to open is known.
       skipHydration: true,
+      // Every load (any schema version) drops links that cannot be followed — no target, a missing scene, or the
+      // scene itself — so cards never show empty "Not linked" rows.
+      merge: (persisted, current) => {
+        const data = persisted as Partial<ProjectData>;
+        // The Story Flow tab is retired: a project saved on it opens in the Editor.
+        return { ...current, ...data, tab: 'editor', clips: data.clips ? pruneLinks(data.clips) : current.clips };
+      },
       migrate: (persisted, version) => {
         // The storage never hands over a newer project; this guards any other path.
         if (version > CURRENT_SCHEMA) throw new Error(`Project schema v${version} is newer than this build (v${CURRENT_SCHEMA}).`);
@@ -897,9 +906,29 @@ export const selectActiveClip = (s: ProjectState): Clip | null =>
 
 export const getActiveClip = () => selectActiveClip(useProject.getState());
 
-/** Choices that can actually be followed in Preview (have an existing target). */
-export const playableChoices = (clip: Clip, clips: Clip[]) =>
-  clip.choices.filter((ch) => ch.targetClipId && clips.some((c) => c.id === ch.targetClipId));
+/**
+ * Removes every choice that cannot be followed: no target, a scene that no longer exists, or the scene itself.
+ * Returns the same array (and clip objects) when nothing changes.
+ */
+export function pruneLinks(clips: Clip[]): Clip[] {
+  const ids = new Set(clips.map((c) => c.id));
+  const ok = (clip: Clip, ch: Choice) => !!ch.targetClipId && ch.targetClipId !== clip.id && ids.has(ch.targetClipId);
+  let changed = false;
+  const next = clips.map((clip) => {
+    const list = clip.choices ?? [];
+    if (clip.choices && list.every((ch) => ok(clip, ch))) return clip;
+    changed = true;
+    return { ...clip, choices: list.filter((ch) => ok(clip, ch)) };
+  });
+  return changed ? next : clips;
+}
+
+/** A choice's target when it can be followed: an existing scene other than its own (self-links are ignored). */
+export const linkTarget = (clip: Clip, choice: Choice, clips: readonly Clip[]): string | null =>
+  choice.targetClipId && choice.targetClipId !== clip.id && clips.some((c) => c.id === choice.targetClipId) ? choice.targetClipId : null;
+
+/** Choices that can actually be followed in Preview (have an existing target that is not the scene itself). */
+export const playableChoices = (clip: Clip, clips: Clip[]) => clip.choices.filter((ch) => linkTarget(clip, ch, clips) !== null);
 
 /** The design a scene's choices use: its own, else the project default. */
 export const sceneDesign = (clip: Clip | null | undefined, project: ChoiceDesign) => clip?.choiceDesign ?? project;

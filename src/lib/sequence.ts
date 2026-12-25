@@ -47,6 +47,19 @@ export interface TimelineLayout {
 }
 
 /**
+ * Display-only shift used while an In edge is dragged: the store has already rippled later items left by `dt`
+ * (timeline seconds); shifting the dragged item and everything after it back by `dt` keeps its Out end and the
+ * following clips where they were, so the In edge follows the pointer. The ripple shows on release.
+ */
+export function holdTrimEnd(layout: TimelineLayout, fromIndex: number, dt: number): TimelineLayout {
+  if (!dt) return layout;
+  return {
+    items: layout.items.map((i) => (i.index < fromIndex ? i : { ...i, start: i.start + dt, end: i.end + dt })),
+    total: layout.total + dt,
+  };
+}
+
+/**
  * Lays items out back to back: each lasts its own Out − In, so trims ripple automatically.
  * An item with a crossfade starts `overlapIn` seconds before the previous item ends.
  */

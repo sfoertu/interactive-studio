@@ -27,6 +27,7 @@ import {
 } from '../lib/choiceDesign';
 import { choiceTitleRuns, type Choice, type Clip } from '../store/project';
 import { playConfirm, playTick } from '../lib/uiSound';
+import { buttonLook, isButtonEffect, isHexColor, type ButtonEffect } from '../lib/buttonLook';
 import {
   BorderSheen,
   BrushBand,
@@ -841,6 +842,46 @@ const contrastOn = (bg: string) => (luminance(bg) > 0.45 ? '#0a0a0a' : '#ffffff'
  * Preview (onChoose follows it; `onTimeout` runs when the decision timer ends), so both show exactly the same
  * thing. A new `playKey` replays the entrance, text animations and the timer.
  */
+/** Own hover / click effect of a drawn button: driven by the button's rest / hover / tap variants. */
+function ButtonEffectLayer({ effect, color, k }: { effect: 'sparkle' | 'glow'; color: string; k: number }) {
+  if (effect === 'glow') {
+    return (
+      <motion.span
+        aria-hidden
+        data-testid="choice-effect-glow"
+        className="pointer-events-none absolute inset-0"
+        style={{ borderRadius: 'inherit', boxShadow: `inset 0 0 ${18 * k}px ${color}, inset 0 0 0 ${Math.max(1, k)}px ${color}` }}
+        variants={{
+          rest: { opacity: 0, transition: { duration: 0.3 } },
+          hover: { opacity: [0.45, 1, 0.45], transition: { duration: 1.4, ease: 'easeInOut', repeat: Infinity } },
+          tap: { opacity: 1, transition: { duration: 0.08 } },
+        }}
+      />
+    );
+  }
+  return (
+    <>
+      {/* Sparkle flash: a bright band sweeps across on hover; a click flashes the whole button. */}
+      <motion.span
+        aria-hidden
+        data-testid="choice-effect-sparkle"
+        className="pointer-events-none absolute inset-y-0 left-0 w-1/2"
+        style={{ background: `linear-gradient(105deg, transparent, rgba(255,255,255,0.55) 45%, ${color} 50%, rgba(255,255,255,0.55) 55%, transparent)`, mixBlendMode: 'screen' }}
+        variants={{
+          rest: { x: '-120%', opacity: 0, transition: { duration: 0 } },
+          hover: { x: '260%', opacity: [0, 1, 1, 0], transition: { duration: 0.7, ease: 'easeOut' } },
+        }}
+      />
+      <motion.span
+        aria-hidden
+        className="pointer-events-none absolute inset-0 bg-white"
+        style={{ borderRadius: 'inherit', mixBlendMode: 'screen' }}
+        variants={{ rest: { opacity: 0 }, hover: { opacity: 0 }, tap: { opacity: [0.55, 0], transition: { duration: 0.35 } } }}
+      />
+    </>
+  );
+}
+
 export function ChoiceButtons({
   choices,
   clips,
@@ -988,6 +1029,12 @@ export function ChoiceButtons({
       transition: { duration: roomy ? 0.24 : 0.2, ease: EASE },
     },
     tap: reduced ? {} : { scale: 0.98, transition: { duration: 0.1 } },
+  });
+  // Scale pop (own effect): a springy grow on hover and a firm squeeze on click.
+  const popStates = (v: Variants): Variants => ({
+    ...v,
+    hover: { ...(v.hover as object), scale: 1.06, transition: { type: 'spring', stiffness: 420, damping: 14 } },
+    tap: { scale: 0.92, transition: { duration: 0.08 } },
   });
   // Stamp buttons: lift and grow a little more than drawn buttons (the image brightens itself, see FrameLayer).
   const stampStates = (selected: boolean): Variants => ({
@@ -1182,6 +1229,11 @@ export function ChoiceButtons({
           const stamp = choice.stamp && isStamp(choice.stamp) && stampUsable(STAMPS[choice.stamp].file) ? STAMPS[choice.stamp] : undefined;
           // Frame title: the recipe's slant + auto-shrink on top of the design's typography.
           const titleStyle: CSSProperties = frame ? { ...title, ...frameTitleCss(frame.textPreset, design, Number(title.fontSize), plainTitle) } : title;
+          // Own look from Story Flow (Solid / Outline / Glass + colour): replaces the surface of a drawn button; image
+          // frames and stamps keep their own art. Effect: hover / click motion, off with reduced motion and in thumbnails.
+          const own = frame ? null : buttonLook(choice.buttonStyle, choice.color, k);
+          const fx: ButtonEffect | null = !reduced && isButtonEffect(choice.effect) && choice.effect !== 'none' ? choice.effect : null;
+          const fxColor = own?.accent ?? (isHexColor(choice.color) ? choice.color : design.accent);
           const handlers = {
             onClick: () => {
               if (sounds && !still) playConfirm();
@@ -1262,7 +1314,7 @@ export function ChoiceButtons({
                   data-choice-id={choice.id}
                   data-target={target?.name ?? ''}
                   aria-label={`${plainTitle}${subtitle ? ` — ${subtitle}` : ''}`}
-                  variants={buttonStates(restShadow, hoverShadow)}
+                  variants={fx === 'pop' ? popStates(buttonStates(restShadow, hoverShadow)) : buttonStates(restShadow, hoverShadow)}
                   initial="rest"
                   animate="rest"
                   whileHover="hover"
@@ -1279,18 +1331,19 @@ export function ChoiceButtons({
                     containerType: frame ? 'inline-size' : undefined,
                     // Split Media: a cinematic card — 16:9 side by side, 2.4:1 scope when stacked.
                     aspectRatio: frame ? frameAspect(frame) : traits.mediaBg ? (stacked ? '2.4 / 1' : '16 / 9') : undefined,
-                    background: surfaceBg(),
+                    background: own ? own.background : surfaceBg(),
                     backgroundSize: traits.grid ? `${10 * k}px ${10 * k}px` : undefined,
-                    border: surface ? `${design.borderWidth * k}px solid ${borderColor}` : 'none',
-                    borderRadius: surface ? design.radius * k : 0,
-                    backdropFilter: blur,
-                    WebkitBackdropFilter: blur,
+                    border: own ? own.border : surface ? `${design.borderWidth * k}px solid ${borderColor}` : 'none',
+                    borderRadius: own ? Math.max(8, design.radius) * k : surface ? design.radius * k : 0,
+                    backdropFilter: own ? own.backdropFilter : blur,
+                    WebkitBackdropFilter: own ? own.backdropFilter : blur,
                     // Sticker Tag overflows its own corner a little when tilted; a frame spills its glow and margins.
                     overflow: traits.tilt || frame ? 'visible' : undefined,
                     cursor: 'pointer',
                   }}
                 >
                   {frame && frameName && <FrameLayer name={frameName} meta={frame} />}
+                  {fx && fx !== 'pop' && <ButtonEffectLayer effect={fx} color={fxColor} k={k} />}
                   {traits.mediaBg && (
                     <>
                       <MediaBackdrop src={target?.thumbnail} tint={design.background} />
@@ -1553,7 +1606,7 @@ export function ChoiceButtons({
                         {band && <GlyphSweep pieces={pieces} delay={band.sweep} repeatDelay={band.idle} />}
                       </span>
                     ) : (
-                      <span data-testid="choice-title" lang={lang} style={{ ...titleStyle, ...inherit, display: 'block' }}>
+                      <span data-testid="choice-title" lang={lang} style={{ ...titleStyle, ...(own ? { color: own.text } : {}), ...inherit, display: 'block' }}>
                         <AnimatedText
                           pieces={pieces}
                           kind={textAnimation}

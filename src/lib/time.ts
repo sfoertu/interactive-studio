@@ -3,6 +3,9 @@ export const clamp = (value: number, min: number, max: number) =>
 
 export const roundTenth = (value: number) => Math.round(value * 10) / 10;
 
+/** Rounds to a whole frame at 30 fps (the export rate): trim drags move in frames, not tenths. */
+export const roundFrame = (value: number) => Math.round(value * 30) / 30;
+
 /** Formats seconds as `mm:ss.t` (e.g. 00:03.4). */
 export function formatTime(seconds: number): string {
   const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;

@@ -3,7 +3,7 @@
 // touches your own project data.
 //
 // Checks: a pre-library (localStorage) project is imported and its key left byte-for-byte · empty state ·
-// import of two generated clips · Story Flow nodes + choice edge · Choice Design Studio · branching Preview
+// import of two generated clips · Editor Link to dropdown · Link Settings popover · edge-grip trim under a crossfade · Choice Design Studio · branching Preview
 // shows the choice · 1080p MP4 export · project + media survive a reload (autosave) · Projects dialog ·
 // duplicate / rename / open keep media links · recovery point restore · save-to-file view says videos are not
 // included + project file round trip · a newer-version project is refused untouched · a second tab is
@@ -132,21 +132,72 @@ await check('import 2 synthetic clips', async () => {
   return { pass: s.clips.length === 2 && s.sequence.length === 2 && s.clips.every((c) => c.thumbnail.startsWith('data:image/')), clips: s.clips.length, items: s.sequence.length };
 });
 
-await check('Story Flow: nodes + choice edge', async () => {
+await check('Editor Link to: links clip 1 to clip 2 (never to itself)', async () => {
   const { useProject } = await import('/src/store/project.ts');
-  const st = useProject.getState(); const [a, b] = st.clips;
-  st.addChoice(a.id, b.id, 'Go next'); st.setTab('flow');
-  const wait = async (sel, n) => { for (let i = 0; i < 60; i++) { if (document.querySelectorAll(sel).length >= n) return; await new Promise((r) => setTimeout(r, 100)); } };
-  await wait('.react-flow__node', 2); await wait('.react-flow__edge', 1);
-  const nodes = document.querySelectorAll('.react-flow__node').length, edges = document.querySelectorAll('.react-flow__edge').length;
-  st.setTab('editor');
-  return { pass: nodes === 2 && edges === 1, nodes, edges };
+  const st = useProject.getState(); const [a, b] = st.clips; st.setActiveClip(a.id);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  await sleep(300);
+  const noFlowTab = ![...document.querySelectorAll('header button, nav button')].some((x) => /Story Flow/.test(x.textContent));
+  document.querySelector('[data-testid=editor-link-target]')?.click(); await sleep(200);
+  const options = [...document.querySelectorAll('[data-testid=editor-link-option]')].map((o) => o.textContent.trim());
+  [...document.querySelectorAll('[data-testid=editor-link-option]')].find((o) => o.textContent.trim().startsWith('2'))?.click(); await sleep(300);
+  const ch = useProject.getState().clips[0].choices;
+  const summary = document.querySelector('[data-testid=choices-summary]')?.textContent ?? '';
+  const value = document.querySelector('[data-testid=editor-link-value]')?.textContent ?? '';
+  const thumbs = [...document.querySelectorAll('[data-testid=link-thumb]')].map((t) => t.getAttribute('data-target'));
+  return { pass: noFlowTab && options.length === 2 && options[0].startsWith('None') && !options.some((o) => o.includes(a.name)) && ch.length === 1 && ch[0].targetClipId === b.id && summary === 'Linked to 2' && value === b.name && thumbs.length === 1 && thumbs[0] === b.id, noFlowTab, options, links: ch.length, summary, value, thumbs: thumbs.length };
 });
+
+await check('Link Settings edits the link’s button', async () => {
+  const { useProject } = await import('/src/store/project.ts');
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  document.querySelector('[data-testid=editor-link-settings]')?.click(); await sleep(300);
+  const pop = document.querySelector('[data-testid=editor-link-popover]');
+  const input = pop?.querySelector('[data-testid=button-text]');
+  if (input) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Go next'); input.dispatchEvent(new Event('input', { bubbles: true })); }
+  await sleep(100);
+  pop?.querySelector('[data-testid=button-style-outline]')?.click(); await sleep(100);
+  pop?.querySelector('[data-testid=button-save]')?.click(); await sleep(300);
+  const c = useProject.getState().clips[0].choices[0];
+  return { pass: !!pop && c?.label === 'Go next' && c?.buttonStyle === 'outline' && !document.querySelector('[data-testid=editor-link-popover]'), opened: !!pop, label: c?.label, style: c?.buttonStyle };
+});
+
+{
+  // Real mouse drags on the edge grips of a copy that is not selected and sits under a crossfade band
+  // (the band covers both edges it joins; the grips must stay on top). Restores the sequence afterwards.
+  const prep = await evaluate(send, async () => {
+    const { useProject } = await import('/src/store/project.ts');
+    const st = useProject.getState(); const before = JSON.stringify({ sequence: st.sequence, active: st.activeClipId, out: st.sequence[1].outPoint });
+    st.setOverlap(st.sequence[1].id, 1); st.selectItem(st.sequence[0].id);
+    await new Promise((r) => setTimeout(r, 400));
+    const grip = (edge) => { const g = document.querySelector(`[data-testid=item-edge-${edge}][data-item-id="${st.sequence[1].id}"]`); const r = g?.getBoundingClientRect(); return r && { x: r.left + r.width / 2, y: r.top + r.height / 2, onTop: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === g }; };
+    return { before, in: grip('in'), out: grip('out') };
+  }, []);
+  const drag = async (g, dx) => {
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: g.x, y: g.y });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: g.x, y: g.y, button: 'left', clickCount: 1 });
+    for (let k = 1; k <= 10; k++) { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: g.x + (dx * k) / 10, y: g.y, button: 'left', buttons: 1 }); await sleep(30); }
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: g.x + dx, y: g.y, button: 'left', clickCount: 1 }); await sleep(300);
+  };
+  if (prep.in) await drag(prep.in, 50);
+  const afterIn = await evaluate(send, async () => { const { useProject } = await import('/src/store/project.ts'); const st = useProject.getState(); const it = st.sequence[1]; return { inPoint: it.inPoint, outPoint: it.outPoint, crossfade: it.transition?.duration ?? 0, selected: st.selectedItemId === it.id }; }, []);
+  if (prep.out) await drag(prep.out, -50);
+  const afterOut = await evaluate(send, async (before) => {
+    const { useProject } = await import('/src/store/project.ts'); const st = useProject.getState(); const it = st.sequence[1];
+    const r = { inPoint: it.inPoint, outPoint: it.outPoint };
+    const b = JSON.parse(before); useProject.setState({ sequence: b.sequence }); st.selectItem(null); st.setActiveClip(b.active);
+    return r;
+  }, [prep.before]);
+  record('edge grips trim an unselected clip under a crossfade', {
+    pass: !!prep.in?.onTop && !!prep.out?.onTop && afterIn.inPoint > 0.3 && afterIn.outPoint === JSON.parse(prep.before).out && afterIn.crossfade === 1 && afterIn.selected && afterOut.outPoint < JSON.parse(prep.before).out - 0.3 && afterOut.inPoint === afterIn.inPoint,
+    gripOnTop: [!!prep.in?.onTop, !!prep.out?.onTop], afterIn, afterOut,
+  });
+}
 
 await check('Choice Design Studio opens with the choice', async () => {
   const { useProject } = await import('/src/store/project.ts');
-  const st = useProject.getState(); st.setActiveClip(st.clips[0].id);
-  await new Promise((r) => setTimeout(r, 400));
+  const st = useProject.getState(); const a = st.clips[0];
+  useProject.getState().setTab('editor'); await new Promise((r) => setTimeout(r, 400));
   document.querySelector('[data-testid=design-choices]')?.click();
   let dlg; for (let i = 0; i < 50 && !(dlg = document.querySelector('[data-testid=choice-design]')); i++) await new Promise((r) => setTimeout(r, 100));
   await new Promise((r) => setTimeout(r, 1200));
@@ -154,6 +205,7 @@ await check('Choice Design Studio opens with the choice', async () => {
   const cats = dlg ? ['Design', 'Text', 'Style', 'Layout', 'Animation', 'Behavior', 'Scene'].filter((c) => dlg.innerText.includes(c)).length : 0;
   document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   const { useMedia } = await import('/src/store/media.ts'); useMedia.getState().setChoiceDesignClip(null);
+  useProject.getState().setTab('editor');
   await new Promise((r) => setTimeout(r, 500));
   return { pass: !!dlg && hasChoice && cats === 7, opened: !!dlg, hasChoice, categories: cats, closed: !document.querySelector('[data-testid=choice-design]') };
 });
@@ -290,7 +342,8 @@ await check('a newer-version project is refused and left untouched', async () =>
   ws2.close(); await fetch(`http://127.0.0.1:${port}/json/close/${tab.id}`).catch(() => {});
 }
 
-const errs = logs.filter((l) => !/DevTools|Download the React DevTools/.test(l));
+// React Flow's dev-only notice about its hidden attribution (kept hidden by owner decision) is the only warning ignored.
+const errs = logs.filter((l) => !/DevTools|Download the React DevTools/.test(l) && !/^warning React Flow: It seems like you are hiding the attribution/.test(l));
 results.push({ label: 'console clean', pass: errs.length === 0 }); console.log((errs.length ? 'FAIL' : 'PASS') + ' console clean ' + JSON.stringify(errs.slice(0, 10)));
 console.log(`\nRESULT ${results.filter((r) => r.pass).length}/${results.length} passed`);
 await finish(results.every((r) => r.pass) ? 0 : 1);
