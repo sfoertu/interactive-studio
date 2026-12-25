@@ -320,12 +320,13 @@ function ClipInspector({ clip }: { clip: Clip }) {
             <input
               value={clip.name}
               aria-label="Clip name"
+              title={clip.name}
               maxLength={80}
               onChange={(e) => updateClip(clip.id, { name: e.target.value })}
               onBlur={(e) => {
                 if (!e.target.value.trim()) updateClip(clip.id, { name: clip.fileName.replace(/\.[^.]+$/, '') });
               }}
-              className="-ml-1 w-full rounded-md border border-transparent bg-transparent px-1 py-0.5 text-[14px] font-semibold text-fg outline-none hover:border-line focus:border-accent"
+              className="-ml-1 w-full min-w-0 text-ellipsis rounded-md border border-transparent bg-transparent px-1 py-0.5 text-[14px] font-semibold text-fg outline-none hover:border-line focus:border-accent"
             />
             <p className="mt-0.5 text-[12px] text-fg-muted">
               Video clip · <span className="tabular-nums">{formatTime(clip.duration)}</span>

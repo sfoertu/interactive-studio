@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ClipEffect, FxKind } from '../store/project';
-import { defaultParams, drawsCss, effectLabel, EMPTY_FRAME, FX_LIBRARY, fxDef, fxFrame, fxLabel, GL_MAX_SIDE, glPasses, glScale, hsl, isKnownFx, leakStops, MISSING_TEXTURE_LABEL, UNKNOWN_FX_LABEL } from './fx';
+import { activeFxPreset, DEFAULT_INTENSITY, defaultParams, drawsCss, FX_PRESET_NAMES, fxPeakTime, fxPreset, effectLabel, EMPTY_FRAME, FX_LIBRARY, fxDef, fxFrame, fxLabel, GL_MAX_SIDE, glPasses, glScale, hsl, isKnownFx, leakStops, MISSING_TEXTURE_LABEL, UNKNOWN_FX_LABEL } from './fx';
 import { registerTextures, type TextureAsset } from './texturePack';
 
 /** Two pack images, as the manifest would list them: a screen glow with soft edges and an overlay grain plate. */
@@ -260,14 +260,38 @@ describe('Texture (pack images)', () => {
     expect(effectLabel(fx('flash'))).toBe(fxLabel('flash'));
   });
 
-  it('never shows the image edges: scale ≥ 1 + 2 |translate| at every moment and Motion setting', () => {
+  it('never shows the image edges: scale ≥ 1 + 2 |translate| for every Direction, Speed and Amount', () => {
     for (const asset of [GLOW.id, PLATE.id])
-      for (const motion of [0, 0.5, 1])
-        for (let u = 1; u < 3; u += 0.013) {
-          const t = fxFrame([fx('texture', { asset, params: { motion } })], u, 1920).textures?.[0];
-          if (!t) continue;
-          expect(t.scale + 1e-9).toBeGreaterThanOrEqual(1 + (2 * Math.max(Math.abs(t.x), Math.abs(t.y))) / 100);
-        }
+      for (let motionDirection = 0; motionDirection <= 7; motionDirection++)
+        for (const motionSpeed of [0, 1, 3])
+          for (const motion of [0, 0.5, 1])
+            for (let u = 1; u < 3; u += 0.037) {
+              const t = fxFrame([fx('texture', { asset, params: { motion, motionDirection, motionSpeed } })], u, 1920).textures?.[0];
+              if (!t) continue;
+              expect(t.scale + 1e-9).toBeGreaterThanOrEqual(1 + (2 * Math.max(Math.abs(t.x), Math.abs(t.y))) / 100);
+              expect(t.scale).toBeGreaterThanOrEqual(1);
+            }
+  });
+
+  it('Direction moves the image the named way; Static and Speed 0 hold it still', () => {
+    const at = (motionDirection: number, u: number, motionSpeed = 1) => fxFrame([fx('texture', { params: { motion: 1, motionDirection, motionSpeed } })], u, 1920).textures![0];
+    expect(at(2, 2.8).x).toBeLessThan(at(2, 1.2).x); // Left
+    expect(at(3, 2.8).x).toBeGreaterThan(at(3, 1.2).x); // Right
+    expect(at(4, 2.8).y).toBeLessThan(at(4, 1.2).y); // Up
+    expect(at(5, 2.8).y).toBeGreaterThan(at(5, 1.2).y); // Down
+    expect(at(6, 2.8).scale).toBeGreaterThan(at(6, 1.2).scale); // Zoom in
+    expect(at(7, 2.8).scale).toBeLessThan(at(7, 1.2).scale); // Zoom out
+    for (const still of [at(1, 1.7), at(1, 2.6), at(3, 2.6, 0)]) expect([still.x, still.y, still.scale].map((v) => Math.abs(v))).toEqual([0, 0, 1]);
+    // Speed doubles the distance of a pass.
+    const span = (sp: number) => at(3, 2.999, sp).x - at(3, 1.001, sp).x;
+    expect(span(2)).toBeCloseTo(2 * span(1), 6);
+  });
+
+  it('a grain plate jumps 24 × Speed times a second', () => {
+    const x = (u: number, motionSpeed: number) => fxFrame([fx('texture', { asset: PLATE.id, params: { motionSpeed } })], u, 1920).textures![0].x;
+    expect(x(1.5 + 0.001, 2)).toEqual(x(1.5 + 0.02, 2)); // inside one 1/48 s step
+    expect(x(1.5 + 0.001, 2)).not.toEqual(x(1.5 + 0.03, 2)); // the next step
+    expect(x(1.6, 0)).toEqual(x(2.4, 0)); // Speed 0: still
   });
 
   it('fades in and out with the effect and follows intensity', () => {
@@ -293,5 +317,134 @@ describe('Texture (pack images)', () => {
     expect(t.x).toBeCloseTo(0);
     expect(t.y).toBeCloseTo(0);
     expect(t.scale).toBeCloseTo(1);
+  });
+});
+
+describe('Speed and direction controls (backward compatible)', () => {
+  /** The new params; a v10 project saved before them has none of these keys. */
+  const NEW_KEYS: Partial<Record<FxKind, string[]>> = { lightLeak: ['speed', 'direction'], grain: ['speed'], bloom: ['speed'], vintageFilm: ['speed'], texture: ['motionDirection', 'motionSpeed'] };
+  const legacy = (kind: FxKind) => Object.fromEntries(Object.entries(defaultParams(kind)).filter(([k]) => !NEW_KEYS[kind]?.includes(k)));
+
+  it('a stored effect without the new keys gives exactly the frames of the defaults (no migration needed)', () => {
+    for (const kind of Object.keys(FX_LIBRARY) as FxKind[])
+      for (const u of [1.01, 1.4, 2, 2.6, 2.97]) {
+        expect(fxFrame([fx(kind, { params: legacy(kind) })], u, 1920), kind).toEqual(fxFrame([fx(kind)], u, 1920));
+        expect(glPasses([fx(kind, { params: legacy(kind) })], u), kind).toEqual(glPasses([fx(kind)], u));
+      }
+  });
+
+  it('only animated effects got Speed / Direction; static ones are unchanged', () => {
+    const keys = (k: FxKind) => FX_LIBRARY[k].params.map((p) => p.key);
+    for (const kind of ['lightLeak', 'grain', 'bloom', 'vintageFilm'] as FxKind[]) expect(keys(kind), kind).toContain('speed');
+    expect(keys('texture')).toEqual(expect.arrayContaining(['motionDirection', 'motionSpeed', 'motion']));
+    for (const kind of ['splitTone', 'flash', 'pixelate', 'zoomBlur', 'shockwave'] as FxKind[]) expect(keys(kind), kind).not.toContain('speed');
+    for (const kind of Object.keys(NEW_KEYS) as FxKind[]) for (const p of FX_LIBRARY[kind].params) expect(p.default, `${kind}.${p.key}`).toBeGreaterThanOrEqual(p.min);
+  });
+
+  it('Speed 0 holds Film Grain, Vintage Film, Bloom and Light Leak still; Speed 2 runs them twice as fast', () => {
+    const grain = (u: number, speed: number) => fxFrame([fx('grain', { params: { size: 2, speed } })], u, 1920).grain!;
+    expect([grain(1.6, 0).x, grain(1.6, 0).y]).toEqual([grain(2.4, 0).x, grain(2.4, 0).y]);
+    expect(grain(1.5 + 0.001, 2).x).toEqual(grain(1.5 + 0.02, 2).x);
+    expect(grain(1.5 + 0.001, 2)).not.toEqual(grain(1.5 + 0.03, 2));
+    // Speed 2 at u is Speed 1 at twice the local time (same grain step).
+    expect(grain(1 + 0.3, 2).x).toEqual(grain(1 + 0.6, 1).x);
+
+    const seed = (u: number, speed: number) => glPasses([fx('vintageFilm', { params: { ...defaultParams('vintageFilm'), speed } })], u)[0].u.uSeed;
+    expect(seed(1.6, 0)).toEqual(seed(2.4, 0));
+    expect(seed(1.6, 1)).not.toEqual(seed(2.4, 1));
+
+    const bloom = (u: number, speed: number) => glPasses([fx('bloom', { params: { ...defaultParams('bloom'), speed } })], u)[0].u.uScale as number;
+    expect(bloom(1.6, 0)).toBeCloseTo(bloom(2.3, 0), 9); // full envelope at both, no breathing
+
+    const leak = (u: number, speed: number) => fxFrame([fx('lightLeak', { params: { ...defaultParams('lightLeak'), speed } })], u, 1920).leak!.map((b) => [b.x, b.y]);
+    expect(leak(1.6, 0)).toEqual(leak(2.4, 0));
+    expect(leak(1.6, 1)).not.toEqual(leak(2.4, 1));
+  });
+
+  it('Light Leak Sweep carries the glows across the frame the named way', () => {
+    const cx = (direction: number, u: number) => {
+      const b = fxFrame([fx('lightLeak', { params: { ...defaultParams('lightLeak'), direction } })], u, 1920).leak!;
+      return [b.reduce((s, g) => s + g.x, 0) / b.length, b.reduce((s, g) => s + g.y, 0) / b.length];
+    };
+    const moved = (d: number) => [cx(d, 2.9)[0] - cx(d, 1.1)[0] - (cx(0, 2.9)[0] - cx(0, 1.1)[0]), cx(d, 2.9)[1] - cx(d, 1.1)[1] - (cx(0, 2.9)[1] - cx(0, 1.1)[1])];
+    expect(moved(1)[0]).toBeLessThan(-0.2); // Left
+    expect(moved(2)[0]).toBeGreaterThan(0.2); // Right
+    expect(moved(3)[1]).toBeLessThan(-0.2); // Up
+    expect(moved(4)[1]).toBeGreaterThan(0.2); // Down
+  });
+});
+
+describe('Inspector presets, peak and advanced groups (UI only)', () => {
+  const kinds = Object.keys(FX_LIBRARY) as FxKind[];
+
+  it('every preset stays inside each param range and names only real params', () => {
+    for (const kind of kinds) {
+      const def = FX_LIBRARY[kind];
+      for (const name of FX_PRESET_NAMES) {
+        const preset = fxPreset(kind, name);
+        if (!preset) continue;
+        expect(preset.intensity).toBeGreaterThanOrEqual(0);
+        expect(preset.intensity).toBeLessThanOrEqual(1);
+        for (const [key, v] of Object.entries(preset.params)) {
+          const p = def.params.find((d) => d.key === key);
+          expect(p, `${kind}.${key}`).toBeDefined();
+          expect(v).toBeGreaterThanOrEqual(p!.min);
+          expect(v).toBeLessThanOrEqual(p!.max);
+        }
+      }
+    }
+  });
+
+  it('a freshly applied effect (and a stored one without params) reads as Balanced', () => {
+    for (const kind of kinds) {
+      if (!FX_LIBRARY[kind].presets) continue;
+      expect(activeFxPreset({ kind, intensity: DEFAULT_INTENSITY, params: defaultParams(kind) })).toBe('balanced');
+      expect(activeFxPreset({ kind, intensity: DEFAULT_INTENSITY, params: {} })).toBe('balanced');
+    }
+  });
+
+  it('each preset is recognised after it is applied, and leaves the other settings alone', () => {
+    for (const kind of kinds) {
+      for (const name of FX_PRESET_NAMES) {
+        const preset = fxPreset(kind, name);
+        if (!preset) continue;
+        const own = { ...defaultParams(kind), ...preset.params };
+        expect(activeFxPreset({ kind, intensity: preset.intensity, params: own })).toBe(name);
+      }
+    }
+    // Ken Burns direction is not part of a preset: picking Punchy keeps it.
+    expect(fxPreset('kenBurns', 'punchy')!.params.direction).toBeUndefined();
+  });
+
+  it('Subtle, Balanced and Punchy are different looks', () => {
+    for (const kind of kinds) {
+      if (!FX_LIBRARY[kind].presets) continue;
+      const looks = FX_PRESET_NAMES.map((n) => JSON.stringify(fxPreset(kind, n)));
+      expect(new Set(looks).size).toBe(3);
+    }
+  });
+
+  it('the peak frame lies inside the effect', () => {
+    for (const kind of kinds) {
+      const t = fxPeakTime({ kind, start: 1, duration: 2 });
+      expect(t).toBeGreaterThanOrEqual(1);
+      expect(t).toBeLessThanOrEqual(3);
+    }
+    // Crash Zoom: the snap lands in the first quarter.
+    expect(fxPeakTime({ kind: 'crashZoom', start: 0, duration: 0.8 })).toBeCloseTo(0.2);
+  });
+
+  it('every effect with settings keeps at least one main control outside Advanced', () => {
+    for (const kind of kinds) {
+      const params = FX_LIBRARY[kind].params;
+      if (params.length) expect(params.some((p) => !p.advanced), kind).toBe(true);
+    }
+  });
+
+  it('0–1 amounts read as percentages', () => {
+    const fmt = (kind: FxKind, key: string, v: number) => FX_LIBRARY[kind].params.find((p) => p.key === key)!.format(v);
+    expect(fmt('crashZoom', 'blur', 0.25)).toBe('25%');
+    expect(fmt('crashZoom', 'bounce', 0.14)).toBe('14%');
+    expect(fmt('zoomBlur', 'strength', 0.3)).toBe('30%');
   });
 });

@@ -121,7 +121,12 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
    Zoom In), **Ken Burns** (slow zoom + pan in 8 directions, scaled so no edge shows), **Crash Zoom** (spring punch-in,
    bounce ≤ 0.3, plus a short shader zoom blur — one strip, `FxDef.css` + `gl`, `drawsCss`), Camera Shake, Motion Blur,
    RGB Glitch, Flash, Film Grain and **Light Leak** (three drifting warm radial blobs, `mix-blend-mode: screen` in the
-   monitor / `'screen'` composite in the export, `FxFrame.leak`, `leakStops`), plus the **Shader effects · WebGL** group:
+   monitor / `'screen'` composite in the export, `FxFrame.leak`, `leakStops`; **Sweep** None / Left / Right / Up / Down carries
+   the glows ~30 % of the frame across the effect). **Speed** (`speed`, 0–3×, default 1 = the original frames, 0 = held
+   still) scales the own animation of Light Leak (drift, flicker, sweep), Film Grain (new grain 24 × Speed / s), Bloom
+   (breathing) and Vintage Film (weave, flicker, scratch seed); effects without their own animation get no Speed or
+   direction control. New params are optional — a stored effect without them draws exactly as before.
+   Plus the **Shader effects · WebGL** group:
    **Vintage Film** (pixi old-film port: sepia, vignette, scratches, noise; + frame weave and flicker), **Split Tone**
    (own shader: shadow / highlight hues + balance), Bloom, Shockwave, Zoom Blur, CRT and Pixelate, and the
    **Light & texture** section: **Texture** (kind `texture`, `lib/texturePack.ts`) lays one still image of the
@@ -132,9 +137,10 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
    luma-only so no colour blotches; `screen` for the rest), **edge fade** (`edgeFade`: masked out over 12 % of each side —
    `EDGE_FADE_STOPS`, intersected with a wipe mask) and **orientation** (portrait images get a 9:16 badge and sort
    first in 9:16 projects); every image is **cover-fitted** to the frame. The image is named by the optional
-   `ClipEffect.asset` (`pack-02/<file stem>`; persist stays v10); Motion (0–1) drifts and breathes screen images
-   (`inOutSine`, own direction per asset) and re-seats grain plates every 1/24 s, always scaled so no image edge
-   shows. `fxFrame` returns `FxFrame.textures` (above the leak glows); `FxTexture` draws each as its own blended
+   `ClipEffect.asset` (`pack-02/<file stem>`; persist stays v10). Controls: **Direction** (`motionDirection`: Auto = each
+   image's own slow drift + breathe, Static, Left, Right, Up, Down, Zoom in, Zoom out), **Speed** (`motionSpeed` 0–3×;
+   grain plates re-seat 24 × Speed times a second, 0 = still) and **Amount** (stored `motion`, 0–1: travel), always
+   scaled so no image edge shows (scale ≥ 1 + 2 |translate|). `fxFrame` returns `FxFrame.textures` (above the leak glows); `FxTexture` draws each as its own blended
    sibling, the compositor as a cover-fitted, masked layer with the same blend (export decodes the images first,
    `loadTextureImages`). The manifest is fetched only when the library opens or a project uses a texture; an asset
    it lacks is kept, drawn as nothing and labelled "Missing texture". Branching Preview draws textures too. Without WebGL,
@@ -151,8 +157,15 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
    `normalizeTransitions` clamps them to the copy's length and split hands each to its part. `fxFrame(effects, u)` is a
    pure, deterministic function of clip time u, so Play, scrubbing and plain Preview render the same frame (transform
    + SVG blur / RGB-split filters + flash / grain overlays, `FxLayers.tsx`); intensity 0 is the original picture.
-   Branching Preview does not render animated effects. The Inspector's effect panel shows Intensity, Start, Duration
-   and the effect's own settings.
+   Branching Preview does not render animated effects. The Inspector's effect panel (`FxPanel`): header toolbar
+   **Before / After** (hold the eye: the monitor leaves that effect out — session `fxBypassId`, never stored), **Replay**
+   (loops the effect's range until the transport stops), **Reset** (defaults at 80 %) and Delete; preset pills
+   **Subtle / Balanced / Punchy** (`FxDef.presets`: intensity + only the params they name, Balanced = those params'
+   defaults; `activeFxPreset`); Intensity + main settings; **Timing** (Start / Duration + **Fit to clip**); params flagged
+   `advanced` in a closed **Advanced** group. Preset, Reset and Fit are one undo step each. Changing a setting while the
+   playhead is outside the effect parks it on the effect's strongest frame (`FxDef.peak`, default 0.5, `fxPeakTime`).
+   0–1 amounts read as percentages. All of this is UI only (no stored field, persist stays v10). The timeline toolbar's
+   labels collapse to icons when the centre column is narrower than 50 rem, so it never runs under the Inspector.
    **Double-click menu** on a timeline item (`ClipMenu`): Delete, Trim (highlights handles + Inspector In/Out), Split
    (at the playhead; disabled outside the item, within 0.1 s of its edges or inside a transition — the outgoing
    transition moves to the second part), Effects (opens the library), Color, **Download Last Frame** (`lib/frameGrab.ts`:

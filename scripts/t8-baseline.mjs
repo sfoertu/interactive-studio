@@ -31,6 +31,7 @@
 //         T8_CASE=chroma  — the title is saturated red (#FF1744) and larger (saturated-chroma text over the picture)
 //         T8_CASE=leaktex — the second clip gets a pack-02 Texture: light leak, screen blend + edge fade
 //         T8_CASE=graintex — the second clip gets a pack-02 Texture: film-grain plate, overlay blend
+//         T8_FX_PARAMS='{"motionDirection":6,"motionSpeed":2}' — overrides the second clip's effect settings
 //         (default: the canonical project above; the 5 points stay at the same frames in every case)
 // Needs the dev server (it imports /src modules and /@id/mp4-muxer), not `vite preview`. Run it on a freshly
 // started dev server: after hot-module updates the page may load other module instances than the script imports.
@@ -41,6 +42,7 @@ import { join } from 'node:path';
 
 const url = process.argv[2] ?? 'http://localhost:5173/';
 const testCase = process.env.T8_CASE ?? 'base';
+const fxParams = process.env.T8_FX_PARAMS ? JSON.parse(process.env.T8_FX_PARAMS) : {};
 const TEXTURE_CASES = { leaktex: 'pack-02/fx-light-leaks-05-dual-amber', graintex: 'pack-02/fx-film-grain-02-16mm-coarse' };
 if (!['base', 'vintage', 'grain', 'chroma', ...Object.keys(TEXTURE_CASES)].includes(testCase)) { console.error(`Unknown T8_CASE: ${testCase} (base, vintage, grain, chroma, leaktex or graintex)`); process.exit(2); }
 const outDir = process.argv[3] ?? mkdtempSync(join(tmpdir(), 'is-t8-out-'));
@@ -102,7 +104,7 @@ try {
   await send('Page.navigate', { url }); await sleep(3500);
 
   // 1. The fixed test project.
-  const setup = await ev(async ([testCase, textureAsset]) => {
+  const setup = await ev(async ([testCase, textureAsset, fxParams]) => {
     const { useLibrary } = await import('/src/store/library.ts');
     for (let i = 0; i < 100 && !useLibrary.getState().ready; i++) await new Promise((r) => setTimeout(r, 100));
     if (!useLibrary.getState().ready) throw new Error('The project library did not start (restart the dev server and try again).');
@@ -133,7 +135,7 @@ try {
     const { useProject } = await import('/src/store/project.ts');
     const { FX_LIBRARY } = await import('/src/lib/fx.ts');
     await importFiles(files);
-    const defaults = (k) => Object.fromEntries(FX_LIBRARY[k].params.map((p) => [p.key, p.default]));
+    const defaults = (k) => ({ ...Object.fromEntries(FX_LIBRARY[k].params.map((p) => [p.key, p.default])), ...fxParams });
     const s = useProject.getState(); const [a, b] = s.sequence;
     if (!a || !b) throw new Error('The test clips did not reach the timeline.');
     useProject.setState({
@@ -159,7 +161,7 @@ try {
     const { buildLayout } = await import('/src/lib/sequence.ts');
     const st = useProject.getState(); const layout = buildLayout(st.sequence, st.clips);
     return { case: testCase, total: layout.total, items: layout.items.map((i) => ({ start: +i.start.toFixed(3), end: +i.end.toFixed(3) })), transition: !!st.sequence[1].transition };
-  }, [testCase, TEXTURE_CASES[testCase] ?? null]);
+  }, [testCase, TEXTURE_CASES[testCase] ?? null, fxParams]);
   console.log('setup', JSON.stringify(setup));
 
   // 2. Export with the app's exporter (same call as the smoke test); keep the MP4 for decoding.

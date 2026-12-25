@@ -33,6 +33,7 @@ export function SequenceVideo({
   className = '',
   previewFx = null,
   previewAsset = null,
+  bypassFx = null,
 }: {
   transport: Transport;
   className?: string;
@@ -40,6 +41,8 @@ export function SequenceVideo({
   previewFx?: FxKind | null;
   /** With previewFx 'texture': the pack asset previewed. */
   previewAsset?: string | null;
+  /** Inspector Before / After: this effect is left out while held (the edit is untouched). */
+  bypassFx?: string | null;
 }) {
   const uid = cssId(useId());
   const useTransport = transport.store;
@@ -197,7 +200,8 @@ export function SequenceVideo({
   const lists = frame.slots.map((item) => {
     if (!item) return [] as ClipEffect[];
     const u = currentTime - item.start;
-    const list: ClipEffect[] = item.fx ?? [];
+    const all: ClipEffect[] = item.fx ?? [];
+    const list = bypassFx ? all.filter((e) => e.id !== bypassFx) : all;
     if (previewing && previewFx && item.id === frame.cur?.id) {
       const d = FX_LIBRARY[previewFx].duration;
       return [

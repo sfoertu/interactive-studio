@@ -145,10 +145,12 @@ function ToolButton({
         onClick={onClick}
         disabled={disabled}
         aria-pressed={active}
-        className={`flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[13px] transition-colors ${active ? 'bg-accent/15 text-blue-200' : 'text-fg'} hover:bg-white/[0.06] disabled:text-fg-subtle disabled:hover:bg-transparent`}
+        aria-label={label}
+        className={`flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[13px] @[50rem]:px-2.5 transition-colors ${active ? 'bg-accent/15 text-blue-200' : 'text-fg'} hover:bg-white/[0.06] disabled:text-fg-subtle disabled:hover:bg-transparent`}
       >
         <Icon className="size-4" strokeWidth={1.75} />
-        {label}
+        {/* Labels give way to icons (names stay in the tooltip) when the centre column is narrow. */}
+        <span className="hidden @[50rem]:inline">{label}</span>
       </button>
     </Tooltip>
   );
@@ -193,7 +195,7 @@ function Toolbar({ enabled }: { enabled: boolean }) {
   const pct = ((zoom - 1) / (MAX_ZOOM - 1)) * 100;
 
   return (
-    <div className="flex h-12 shrink-0 items-center gap-1 border-t border-line px-3">
+    <div className="@container flex h-12 min-w-0 shrink-0 items-center gap-1 border-t border-line px-3">
       <ToolButton
         icon={playing ? Pause : Play}
         label={playing ? 'Pause' : 'Play'}
@@ -222,7 +224,7 @@ function Toolbar({ enabled }: { enabled: boolean }) {
       <IconButton icon={Undo2} label={`Undo (${mod}Z)`} onClick={undoEdit} disabled={!canUndo} />
       <IconButton icon={Redo2} label={`Redo (${mod}${isMac ? '⇧Z' : 'Shift+Z'})`} onClick={redoEdit} disabled={!canRedo} />
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex min-w-0 items-center gap-2">
         <button
           type="button"
           aria-label="Zoom out"
@@ -234,7 +236,7 @@ function Toolbar({ enabled }: { enabled: boolean }) {
         </button>
         <input
           type="range"
-          className="range w-28"
+          className="range w-16 min-w-0 @[50rem]:w-28"
           min={1}
           max={MAX_ZOOM}
           step={0.1}

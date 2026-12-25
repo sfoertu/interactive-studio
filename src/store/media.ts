@@ -53,6 +53,9 @@ interface MediaState {
   /** With fxHover 'texture': the pack asset being previewed. */
   fxHoverAsset: string | null;
   setFxHover: (kind: FxKind | null, asset?: string | null) => void;
+  /** Effect hidden on the editor monitor while the Inspector’s Before / After is held (never stored). */
+  fxBypassId: string | null;
+  setFxBypass: (id: string | null) => void;
   setUrl: (clipId: string, url: string) => void;
   removeUrl: (clipId: string) => void;
   beginImport: () => void;
@@ -88,6 +91,8 @@ export const useMedia = create<MediaState>()((set, get) => ({
   fxHover: null,
   fxHoverAsset: null,
   setFxHover: (fxHover, asset = null) => set({ fxHover, fxHoverAsset: fxHover ? asset : null }),
+  fxBypassId: null,
+  setFxBypass: (fxBypassId) => set({ fxBypassId }),
   focusInspector: (section) => set((s) => ({ inspectorFocus: { section, nonce: (s.inspectorFocus?.nonce ?? 0) + 1 } })),
 
   selectTransition: (selectedTransitionId) => set({ selectedTransitionId }),

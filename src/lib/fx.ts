@@ -11,6 +11,14 @@ export interface FxParamDef {
   step: number;
   default: number;
   format: (v: number) => string;
+  /** Shown under the Inspector's closed "Advanced" group instead of with the main controls. */
+  advanced?: true;
+}
+
+/** A quick look for the Inspector's preset pills: the intensity and the params it sets (others are left alone). */
+export interface FxPreset {
+  intensity: number;
+  params?: Record<string, number>;
 }
 
 export interface FxDef {
@@ -23,6 +31,10 @@ export interface FxDef {
   gl?: true;
   /** With `gl`: also changes the picture in fxFrame (transform, brightness, overlays), so it works without WebGL. */
   css?: true;
+  /** Inspector presets Subtle / Punchy (Balanced = the defaults of the same keys at DEFAULT_INTENSITY). UI only. */
+  presets?: { subtle: FxPreset; punchy: FxPreset };
+  /** Where the effect is strongest, as a fraction of its duration (default 0.5): the Inspector parks the playhead there. */
+  peak?: number;
 }
 
 /** Drawn (at least partly) by fxFrame: every CSS effect, and shader effects that also have a CSS part. */
@@ -43,6 +55,8 @@ export const glScale = (w: number, h: number) => Math.min(1, GL_MAX_SIDE / Math.
 export const GL_FX_KINDS: FxKind[] = ['vintageFilm', 'splitTone', 'bloom', 'shockwave', 'zoomBlur', 'crt', 'pixelate'];
 export const ALL_FX_KINDS: FxKind[] = [...FX_KINDS, ...GL_FX_KINDS];
 
+/** A 0–1 amount as a whole percentage ("25%"), like Intensity. */
+const frac = (v: number) => `${Math.round(v * 100)}%`;
 const pct = (v: number) => `${v % 1 ? v.toFixed(1) : Math.round(v)} %`;
 const deg = (v: number) => `${Math.round(v)}°`;
 const choice = (labels: readonly string[]) => (v: number) => labels[clamp(Math.round(v), 0, labels.length - 1)];
@@ -55,21 +69,36 @@ const KB_DIR_LABELS = ['Right', 'Left', 'Up', 'Down', 'Up-right', 'Up-left', 'Do
 const D = Math.SQRT1_2;
 const KB_DIRS: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, -1], [0, 1], [D, -D], [-D, -D], [D, D], [-D, D]];
 
+/**
+ * Speed of an effect's own animation (drift, flicker, grain steps, breathing), × its rate at 1. Default 1 gives the
+ * frames the effect always gave; 0 holds it still (intensity and the in / out ramps still apply).
+ */
+const speedParam: FxParamDef = { key: 'speed', label: 'Speed', min: 0, max: 3, step: 0.05, default: 1, format: (v) => `${v.toFixed(2)}×`, advanced: true };
+/** Texture Direction (the `motionDirection` param). Auto = each image's own slow drift (the original behaviour). */
+const TEXTURE_DIR_LABELS = ['Auto', 'Static', 'Left', 'Right', 'Up', 'Down', 'Zoom in', 'Zoom out'] as const;
+/** Screen-space unit vectors of Left / Right / Up / Down (y down): where the image travels. */
+const TEXTURE_DIRS: Record<number, readonly [number, number]> = { 2: [-1, 0], 3: [1, 0], 4: [0, -1], 5: [0, 1] };
+/** Light Leak sweep (the `direction` param): None keeps the glows around their edges, as always. */
+const LEAK_DIR_LABELS = ['None', 'Left', 'Right', 'Up', 'Down'] as const;
+const LEAK_DIRS: readonly (readonly [number, number])[] = [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]];
+
 export const FX_LIBRARY: Record<FxKind, FxDef> = {
   zoomIn: {
     label: 'Slow Push',
     hint: 'Pushes in or pulls out, smoothly',
     duration: 1,
+    presets: { subtle: { intensity: 0.6, params: { endScale: 1.15 } }, punchy: { intensity: 1, params: { endScale: 1.8 } } },
     params: [
       { key: 'endScale', label: 'End scale', min: 1.05, max: 2.5, step: 0.05, default: 1.4, format: (v) => `${v.toFixed(2)}×` },
       { key: 'direction', label: 'Direction', min: 0, max: 1, step: 1, default: 0, format: choice(['Push in', 'Pull out']) },
-      { key: 'curve', label: 'Curve', min: 0, max: PUSH_CURVE_LABELS.length - 1, step: 1, default: 0, format: choice(PUSH_CURVE_LABELS) },
+      { key: 'curve', label: 'Curve', min: 0, max: PUSH_CURVE_LABELS.length - 1, step: 1, default: 0, format: choice(PUSH_CURVE_LABELS), advanced: true },
     ],
   },
   kenBurns: {
     label: 'Ken Burns',
     hint: 'Slow zoom with a gentle pan',
     duration: 4,
+    presets: { subtle: { intensity: 0.6, params: { zoom: 1.04, pan: 2 } }, punchy: { intensity: 1, params: { zoom: 1.15, pan: 6 } } },
     params: [
       { key: 'zoom', label: 'Zoom', min: 1, max: 1.25, step: 0.01, default: 1.08, format: (v) => `${v.toFixed(2)}×` },
       { key: 'pan', label: 'Pan', min: 0, max: 8, step: 0.5, default: 4, format: pct },
@@ -80,34 +109,41 @@ export const FX_LIBRARY: Record<FxKind, FxDef> = {
     label: 'Crash Zoom',
     hint: 'Snap zoom with a blur punch',
     duration: 0.8,
+    presets: { subtle: { intensity: 0.6, params: { peak: 1.2, blur: 0.1, bounce: 0.08 } }, punchy: { intensity: 1, params: { peak: 1.6, blur: 0.45, bounce: 0.25 } } },
+    peak: 0.25,
     gl: true,
     css: true,
     params: [
       { key: 'peak', label: 'Zoom', min: 1.1, max: 2, step: 0.05, default: 1.35, format: (v) => `${v.toFixed(2)}×` },
-      { key: 'blur', label: 'Blur punch', min: 0, max: 0.6, step: 0.01, default: 0.25, format: (v) => v.toFixed(2) },
-      { key: 'bounce', label: 'Bounce', min: 0, max: 0.3, step: 0.01, default: 0.15, format: (v) => v.toFixed(2) },
+      { key: 'blur', label: 'Blur punch', min: 0, max: 0.6, step: 0.01, default: 0.25, format: frac },
+      { key: 'bounce', label: 'Bounce', min: 0, max: 0.3, step: 0.01, default: 0.15, format: frac, advanced: true },
     ],
   },
   lightLeak: {
     label: 'Light Leak',
     hint: 'Warm light drifts in from the edges',
     duration: 3,
+    presets: { subtle: { intensity: 0.5, params: { size: 70 } }, punchy: { intensity: 1, params: { size: 120 } } },
     params: [
       { key: 'tint', label: 'Colour', min: 0, max: 1, step: 0.05, default: 0.2, format: (v) => (v < 0.34 ? 'Amber' : v < 0.67 ? 'Coral' : 'Rose') },
       { key: 'size', label: 'Size', min: 40, max: 140, step: 5, default: 90, format: pct },
-      { key: 'variation', label: 'Variation', min: 1, max: 8, step: 1, default: 1, format: (v) => `${Math.round(v)}` },
+      { key: 'variation', label: 'Variation', min: 1, max: 8, step: 1, default: 1, format: (v) => `${Math.round(v)}`, advanced: true },
+      { key: 'direction', label: 'Sweep', min: 0, max: LEAK_DIR_LABELS.length - 1, step: 1, default: 0, format: choice(LEAK_DIR_LABELS) },
+      speedParam,
     ],
   },
   shake: {
     label: 'Camera Shake',
     hint: 'Handheld impact shake',
     duration: 0.5,
+    presets: { subtle: { intensity: 0.5, params: { speed: 10 } }, punchy: { intensity: 1, params: { speed: 22 } } },
     params: [{ key: 'speed', label: 'Speed', min: 4, max: 30, step: 1, default: 16, format: (v) => `${Math.round(v)} Hz` }],
   },
   motionBlur: {
     label: 'Motion Blur',
     hint: 'Whip pan with directional blur',
     duration: 0.6,
+    presets: { subtle: { intensity: 0.6, params: { swing: 4 } }, punchy: { intensity: 1, params: { swing: 14 } } },
     params: [
       { key: 'swing', label: 'Swing', min: 0, max: 20, step: 1, default: 8, format: (v) => `${Math.round(v)} %` },
       { key: 'vertical', label: 'Direction', min: 0, max: 1, step: 1, default: 0, format: (v) => (v >= 0.5 ? 'Vertical' : 'Horizontal') },
@@ -117,37 +153,45 @@ export const FX_LIBRARY: Record<FxKind, FxDef> = {
     label: 'RGB Glitch',
     hint: 'Colour channel split and jitter',
     duration: 0.8,
+    presets: { subtle: { intensity: 0.5, params: { split: 1.5, rate: 8 } }, punchy: { intensity: 1, params: { split: 6, rate: 20 } } },
     params: [
       { key: 'split', label: 'Channel split', min: 0.5, max: 8, step: 0.5, default: 3, format: (v) => `${v.toFixed(1)} %` },
-      { key: 'rate', label: 'Jitter rate', min: 4, max: 30, step: 1, default: 12, format: (v) => `${Math.round(v)} /s` },
+      { key: 'rate', label: 'Jitter rate', min: 4, max: 30, step: 1, default: 12, format: (v) => `${Math.round(v)} /s`, advanced: true },
     ],
   },
   flash: {
     label: 'Flash',
     hint: 'White flash frames',
     duration: 0.4,
+    presets: { subtle: { intensity: 0.5 }, punchy: { intensity: 1, params: { count: 2 } } },
+    peak: 0.12,
     params: [{ key: 'count', label: 'Flashes', min: 1, max: 4, step: 1, default: 1, format: (v) => `${Math.round(v)}` }],
   },
   grain: {
     label: 'Film Grain',
     hint: 'Moving film grain and flicker',
     duration: 2,
-    params: [{ key: 'size', label: 'Grain size', min: 1, max: 4, step: 0.5, default: 2, format: (v) => `${v.toFixed(1)}` }],
+    presets: { subtle: { intensity: 0.4, params: { size: 1.5 } }, punchy: { intensity: 1, params: { size: 3 } } },
+    params: [{ key: 'size', label: 'Grain size', min: 1, max: 4, step: 0.5, default: 2, format: (v) => `${v.toFixed(1)}` }, speedParam],
   },
   bloom: {
     label: 'Bloom',
     hint: 'Bright areas glow and breathe',
     duration: 1.5,
+    presets: { subtle: { intensity: 0.5, params: { threshold: 0.7, radius: 1 } }, punchy: { intensity: 1, params: { threshold: 0.4, radius: 2.5 } } },
     gl: true,
     params: [
       { key: 'threshold', label: 'Threshold', min: 0.2, max: 0.9, step: 0.05, default: 0.55, format: (v) => `${Math.round(v * 100)} %` },
       { key: 'radius', label: 'Glow radius', min: 0.5, max: 4, step: 0.1, default: 1.5, format: pct },
+      speedParam,
     ],
   },
   shockwave: {
     label: 'Shockwave',
     hint: 'A ripple rings out from the centre',
     duration: 1,
+    presets: { subtle: { intensity: 0.5, params: { wavelength: 10, reach: 70 } }, punchy: { intensity: 1, params: { wavelength: 24, reach: 130 } } },
+    peak: 0.4,
     gl: true,
     params: [
       { key: 'wavelength', label: 'Wave width', min: 5, max: 40, step: 1, default: 16, format: pct },
@@ -158,38 +202,43 @@ export const FX_LIBRARY: Record<FxKind, FxDef> = {
     label: 'Zoom Blur',
     hint: 'Radial blur punch into the frame',
     duration: 0.6,
+    presets: { subtle: { intensity: 0.5, params: { strength: 0.15 } }, punchy: { intensity: 1, params: { strength: 0.5 } } },
     gl: true,
     params: [
-      { key: 'strength', label: 'Strength', min: 0.05, max: 0.6, step: 0.01, default: 0.3, format: (v) => v.toFixed(2) },
-      { key: 'inner', label: 'Sharp centre', min: 0, max: 40, step: 1, default: 10, format: pct },
+      { key: 'strength', label: 'Strength', min: 0.05, max: 0.6, step: 0.01, default: 0.3, format: frac },
+      { key: 'inner', label: 'Sharp centre', min: 0, max: 40, step: 1, default: 10, format: pct, advanced: true },
     ],
   },
   crt: {
     label: 'CRT',
     hint: 'Rolling scanlines, noise and vignette',
     duration: 2,
+    presets: { subtle: { intensity: 0.5, params: { lineWidth: 2 } }, punchy: { intensity: 1, params: { lineWidth: 4 } } },
     gl: true,
     params: [
       { key: 'lineWidth', label: 'Line width', min: 1, max: 5, step: 0.5, default: 3, format: (v) => v.toFixed(1) },
-      { key: 'speed', label: 'Roll speed', min: 0, max: 60, step: 1, default: 20, format: (v) => `${Math.round(v)}` },
+      { key: 'speed', label: 'Roll speed', min: 0, max: 60, step: 1, default: 20, format: (v) => `${Math.round(v)}`, advanced: true },
     ],
   },
   vintageFilm: {
     label: 'Vintage Film',
     hint: 'Warm tone, gate weave, scratches',
     duration: 3,
+    presets: { subtle: { intensity: 0.5, params: { age: 0.35, scratches: 0.25, weave: 0.25 } }, punchy: { intensity: 1, params: { age: 0.9, scratches: 0.8, weave: 0.8 } } },
     gl: true,
     css: true,
     params: [
       { key: 'age', label: 'Age', min: 0, max: 1, step: 0.05, default: 0.6, format: (v) => `${Math.round(v * 100)} %` },
       { key: 'scratches', label: 'Scratches', min: 0, max: 1, step: 0.05, default: 0.5, format: (v) => `${Math.round(v * 100)} %` },
-      { key: 'weave', label: 'Gate weave', min: 0, max: 1, step: 0.05, default: 0.5, format: (v) => `${Math.round(v * 100)} %` },
+      { key: 'weave', label: 'Gate weave', min: 0, max: 1, step: 0.05, default: 0.5, format: (v) => `${Math.round(v * 100)} %`, advanced: true },
+      speedParam,
     ],
   },
   splitTone: {
     label: 'Split Tone',
     hint: 'Tints shadows and highlights',
     duration: 3,
+    presets: { subtle: { intensity: 0.45 }, punchy: { intensity: 1 } },
     gl: true,
     params: [
       { key: 'shadows', label: 'Shadows', min: 0, max: 359, step: 1, default: 195, format: deg },
@@ -201,12 +250,19 @@ export const FX_LIBRARY: Record<FxKind, FxDef> = {
     label: 'Texture',
     hint: 'Light, particle and grain image over the picture',
     duration: 3,
-    params: [{ key: 'motion', label: 'Motion', min: 0, max: 1, step: 0.05, default: 0.5, format: (v) => `${Math.round(v * 100)} %` }],
+    presets: { subtle: { intensity: 0.5, params: { motion: 0.3 } }, punchy: { intensity: 1, params: { motion: 0.8 } } },
+    params: [
+      { key: 'motionDirection', label: 'Direction', min: 0, max: TEXTURE_DIR_LABELS.length - 1, step: 1, default: 0, format: choice(TEXTURE_DIR_LABELS) },
+      { ...speedParam, key: 'motionSpeed' },
+      // Stored key stays `motion` (v10 projects); it sets how far the image travels.
+      { key: 'motion', label: 'Amount', min: 0, max: 1, step: 0.05, default: 0.5, format: (v) => `${Math.round(v * 100)} %` },
+    ],
   },
   pixelate: {
     label: 'Pixelate',
     hint: 'Blocks grow, then resolve',
     duration: 0.8,
+    presets: { subtle: { intensity: 0.5, params: { size: 2 } }, punchy: { intensity: 1, params: { size: 6 } } },
     gl: true,
     params: [{ key: 'size', label: 'Block size', min: 1, max: 8, step: 0.5, default: 3, format: pct }],
   },
@@ -232,7 +288,46 @@ export const DEFAULT_INTENSITY = 0.8;
 export const defaultParams = (kind: FxKind) =>
   Object.fromEntries(FX_LIBRARY[kind].params.map((p) => [p.key, p.default])) as Record<string, number>;
 
-const param = (e: ClipEffect, key: string) => e.params?.[key] ?? FX_LIBRARY[e.kind].params.find((p) => p.key === key)?.default ?? 0;
+export type FxPresetName = 'subtle' | 'balanced' | 'punchy';
+export const FX_PRESET_NAMES: FxPresetName[] = ['subtle', 'balanced', 'punchy'];
+export const FX_PRESET_LABELS: Record<FxPresetName, string> = { subtle: 'Subtle', balanced: 'Balanced', punchy: 'Punchy' };
+
+/**
+ * The values a preset pill sets: its intensity and only the params its presets name — direction, colour and other
+ * choices the user made stay. Balanced is the defaults of those params at DEFAULT_INTENSITY. Null without presets.
+ */
+export function fxPreset(kind: FxKind, name: FxPresetName): Required<FxPreset> | null {
+  const def = fxDef(kind);
+  if (!def?.presets) return null;
+  const { subtle, punchy } = def.presets;
+  if (name !== 'balanced') return { intensity: def.presets[name].intensity, params: { ...def.presets[name].params } };
+  const keys = new Set([...Object.keys(subtle.params ?? {}), ...Object.keys(punchy.params ?? {})]);
+  const params: Record<string, number> = {};
+  for (const p of def.params) if (keys.has(p.key)) params[p.key] = p.default;
+  return { intensity: DEFAULT_INTENSITY, params };
+}
+
+/** The preset the effect's current values match (missing params count as their defaults), else null. */
+export function activeFxPreset(e: Pick<ClipEffect, 'kind' | 'intensity' | 'params'>): FxPresetName | null {
+  const def = fxDef(e.kind);
+  if (!def) return null;
+  return (
+    FX_PRESET_NAMES.find((name) => {
+      const preset = fxPreset(e.kind, name);
+      if (!preset || Math.abs(preset.intensity - e.intensity) > 0.005) return false;
+      return Object.entries(preset.params).every(([key, v]) => {
+        const p = def.params.find((d) => d.key === key);
+        return Math.abs((e.params?.[key] ?? p?.default ?? 0) - v) < (p ? p.step / 2 : 1e-6);
+      });
+    }) ?? null
+  );
+}
+
+/** Clip time (from the copy's start) where the effect is strongest: what the Inspector shows while a setting changes. */
+export const fxPeakTime = (e: Pick<ClipEffect, 'kind' | 'start' | 'duration'>) =>
+  e.start + e.duration * (fxDef(e.kind)?.peak ?? 0.5);
+
+const param =(e: ClipEffect, key: string) => e.params?.[key] ?? FX_LIBRARY[e.kind].params.find((p) => p.key === key)?.default ?? 0;
 
 /** Deterministic pseudo-random in [0, 1) — the same step always gives the same value (scrub = play). */
 const rand = (n: number) => {
@@ -418,15 +513,20 @@ export function fxFrame(effects: readonly ClipEffect[] | undefined, u: number, w
         const seed = Math.round(param(e, 'variation'));
         const baseHue = 28 - 48 * clamp(param(e, 'tint'), 0, 1);
         const size = clamp(param(e, 'size'), 10, 300) / 100;
+        // Speed scales the drift and flicker clock; a sweep carries all glows across the frame over the effect.
+        const sp = clamp(param(e, 'speed'), 0, 3);
+        const lt = local * sp;
+        const [sx, sy] = LEAK_DIRS[clamp(Math.round(param(e, 'direction')), 0, LEAK_DIRS.length - 1)];
+        const sweep = 0.3 * sp * (inOutSine(p) - 0.5); // 30 % of the frame at 1×
         const blobs = leak ?? (leak = []);
         for (let i = 0; i < 3; i++) {
           const angle = 2 * Math.PI * rand(seed * 7.3 + i * 3.7);
           blobs.push({
-            x: 0.5 + 0.62 * Math.cos(angle) + 0.07 * Math.sin(0.6 * local + i * 2.1 + seed),
-            y: 0.5 + 0.62 * Math.sin(angle) + 0.05 * Math.cos(0.47 * local + i * 1.3 + seed * 0.7),
+            x: 0.5 + 0.62 * Math.cos(angle) + 0.07 * Math.sin(0.6 * lt + i * 2.1 + seed) + sx * sweep,
+            y: 0.5 + 0.62 * Math.sin(angle) + 0.05 * Math.cos(0.47 * lt + i * 1.3 + seed * 0.7) + sy * sweep,
             r: size * [0.55, 0.42, 0.32][i],
             rgb: hsl(baseHue + [0, 14, -16][i], 0.95, 0.56),
-            alpha: clamp(I * env * (0.5 + 0.5 * vnoise(local * 1.4 + i * 4.3 + seed * 9.1)) * [0.85, 0.65, 0.5][i], 0, 1),
+            alpha: clamp(I * env * (0.5 + 0.5 * vnoise(lt * 1.4 + i * 4.3 + seed * 9.1)) * [0.85, 0.65, 0.5][i], 0, 1),
           });
         }
         break;
@@ -434,32 +534,49 @@ export function fxFrame(effects: readonly ClipEffect[] | undefined, u: number, w
       case 'texture': {
         const meta = textureMeta(e.asset);
         if (!meta) break; // unknown asset or manifest not loaded: nothing drawn (the effect stays in the project)
+        // Amount (stored as `motion`), Direction (`motionDirection`) and Speed (`motionSpeed`). Defaults (Auto, 1×) give the
+        // original frames. Every move keeps scale ≥ 1 + 2 |translate| so the image's edges never show.
         const m = clamp(param(e, 'motion'), 0, 1);
+        const sp = clamp(param(e, 'motionSpeed'), 0, 3);
+        const dir = clamp(Math.round(param(e, 'motionDirection')), 0, TEXTURE_DIR_LABELS.length - 1);
+        const ease = inOutSine(p);
         let x = 0;
         let y = 0;
         let scale = 1;
-        if (meta.blend === 'overlay') {
-          // Grain plates re-seat every 1/24 s, like a projected print; ±2 % at full motion.
-          const step = Math.floor(local * 24);
+        if (dir === 1 || sp <= 0) {
+          // Static, or Speed 0: the image holds still at cover size.
+        } else if (meta.blend === 'overlay') {
+          // Grain plates re-seat 24 × Speed times a second, like a projected print; ±2 % at full Amount.
+          const step = Math.floor(local * 24 * sp);
           const j = 0.02 * m;
           x = (rand(step + 211) - 0.5) * 2 * j * 100;
           y = (rand(step + 223) - 0.5) * 2 * j * 100;
           scale = 1 + 2 * j;
-        } else {
-          // Light and particles drift slowly along their own direction and breathe in a little.
-          const ease = inOutSine(p);
-          const pan = 0.04 * m;
+        } else if (dir === 0) {
+          // Auto: light and particles drift slowly along their own direction and breathe in a little.
+          const pan = 0.04 * m * sp;
           const angle = ((hashId(meta.id) % 360) * Math.PI) / 180;
           x = Math.cos(angle) * pan * (ease - 0.5) * 100;
           y = Math.sin(angle) * pan * (ease - 0.5) * 100;
-          scale = (1 + pan) * (1 + 0.06 * m * ease);
+          scale = (1 + pan) * (1 + 0.06 * m * sp * ease);
+        } else if (dir >= 6) {
+          // Zoom in / out about the centre (never below cover size).
+          const z = 0.12 * m * sp;
+          scale = 1 + z * (dir === 6 ? ease : 1 - ease);
+        } else {
+          // Left / Right / Up / Down: one even pass across the effect, centred on the frame.
+          const [vx, vy] = TEXTURE_DIRS[dir];
+          const travel = 0.06 * m * sp;
+          x = vx * travel * (ease - 0.5) * 100;
+          y = vy * travel * (ease - 0.5) * 100;
+          scale = 1 + travel;
         }
         (textures ??= []).push({ asset: meta.id, url: meta.url, blend: meta.blend, edgeFade: meta.edgeFade, opacity: I * env, x, y, scale });
         break;
       }
       case 'vintageFilm': {
-        // Gate weave and flicker, held for 1/24 s like a projector; the tone and scratches are the shader's.
-        const step = Math.floor(local * 24);
+        // Gate weave and flicker, held for 1/24 s like a projector (Speed scales the rate); tone and scratches are the shader's.
+        const step = Math.floor(local * 24 * clamp(param(e, 'speed'), 0, 3));
         const w = clamp(param(e, 'weave'), 0, 1) * I * env;
         const dy = (rand(step + 101) - 0.5) * 0.45 * w;
         const dx = (rand(step + 131) - 0.5) * 0.2 * w;
@@ -515,7 +632,7 @@ export function fxFrame(effects: readonly ClipEffect[] | undefined, u: number, w
         break;
       }
       case 'grain': {
-        const step = Math.floor(local * 24);
+        const step = Math.floor(local * 24 * clamp(param(e, 'speed'), 0, 3)); // new grain 24 × Speed times a second
         const k = width / 1280;
         grain = { opacity: 0.55 * I * env, x: Math.floor(rand(step) * 256) * k, y: Math.floor(rand(step + 7) * 256) * k, size: 128 * param(e, 'size') * k };
         brightness *= 1 + (rand(step + 3) - 0.5) * 0.12 * I * env;
@@ -558,7 +675,7 @@ export function glPasses(effects: readonly ClipEffect[] | undefined, u: number):
     const bell = Math.sin(Math.PI * p);
     switch (e.kind) {
       case 'bloom': {
-        const breathe = 0.8 + 0.2 * Math.sin(2 * Math.PI * 1.2 * local);
+        const breathe = 0.8 + 0.2 * Math.sin(2 * Math.PI * 1.2 * clamp(param(e, 'speed'), 0, 3) * local);
         out.push({
           kind: 'bloom',
           u: {
@@ -627,7 +744,7 @@ export function glPasses(effects: readonly ClipEffect[] | undefined, u: number):
             // brightness of a scratch, how often one shows (vs the per-frame seed), width (px at 1280)
             uScratch: [0.45 * a, s > 0 ? 0.12 + 0.45 * s : 0, 1.2],
             uVignetting: [0.3, 0.85 * a, 0.35],
-            uSeed: rand(Math.floor(local * 24) + 7),
+            uSeed: rand(Math.floor(local * 24 * clamp(param(e, 'speed'), 0, 3)) + 7),
           },
         });
         break;
