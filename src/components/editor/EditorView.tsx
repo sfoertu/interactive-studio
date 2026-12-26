@@ -18,8 +18,8 @@ import {
 import type { CSSProperties, ReactNode } from 'react';
 import { redoEdit, splitAtPlayhead, undoEdit } from '../../lib/commands';
 import { getLayout, itemAt, splitCheck, useTimelineLayout } from '../../lib/sequence';
-import { formatTime, roundTenth } from '../../lib/time';
-import { playheadSource, player, seekToTrimEdge, usePlayer } from '../../store/player';
+import { formatTime } from '../../lib/time';
+import { player, usePlayer } from '../../store/player';
 import { useHistory } from '../../store/history';
 import { useMedia } from '../../store/media';
 import { MAX_ZOOM, useProject, type AspectRatio } from '../../store/project';
@@ -28,19 +28,12 @@ import { LinkControl } from './LinkControl';
 import { LinkedStrip, useLinkedClips } from './LinkedStrip';
 import { Monitor } from './Monitor';
 import { Timeline } from './Timeline';
+import { TrimBar } from './TrimBar';
+import { openTrim, useTrim } from '../../store/trim';
 
-/** Sets the In or Out point of the clip under the playhead to the playhead's source frame. */
-function mark(edge: 'in' | 'out') {
-  const src = playheadSource();
-  if (!src) return;
-  const store = useProject.getState();
-  player.pause();
-  store.selectItem(src.item.id);
-  store.setTrim(src.item.id, edge === 'in' ? { inPoint: roundTenth(src.time) } : { outPoint: roundTenth(src.time) });
-  seekToTrimEdge(src.item.id, edge);
-}
-export const markIn = () => mark('in');
-export const markOut = () => mark('out');
+/** Trim Start / Trim End: open Trim Mode on that edge (never a cut at the playhead on one click). */
+export const markIn = () => openTrim('in');
+export const markOut = () => openTrim('out');
 
 /** Jumps to the start of the current clip, or the previous one when already at its start. */
 export function previousClip() {
@@ -198,7 +191,11 @@ function Toolbar({ enabled }: { enabled: boolean }) {
     useMedia.getState().focusInspector(section);
   };
   const zoom = useProject((s) => s.timelineZoom);
-  const setZoom = useProject((s) => s.setTimelineZoom);
+  // Zoom and Fit re-fit the timeline span to the sequence; trims and other cuts never do (the clip shrinks in place).
+  const setZoom = (z: number) => {
+    useProject.getState().setTimelineZoom(z);
+    useMedia.getState().setTimelineSpan(null);
+  };
   const pct = ((zoom - 1) / (MAX_ZOOM - 1)) * 100;
 
   return (
@@ -217,8 +214,8 @@ function Toolbar({ enabled }: { enabled: boolean }) {
         disabled={!enabled || !split.ok}
         tooltip={enabled ? split.reason : 'Add clips to the timeline first'}
       />
-      <ToolButton icon={ArrowLeftToLine} label="Trim Start" onClick={markIn} disabled={!enabled} tooltip="Trim the clip's start to the playhead (I)" />
-      <ToolButton icon={ArrowRightToLine} label="Trim End" onClick={markOut} disabled={!enabled} tooltip="Trim the clip's end to the playhead (O)" />
+      <ToolButton icon={ArrowLeftToLine} label="Trim Start" onClick={markIn} disabled={!enabled} tooltip="Set where the clip starts (I)" />
+      <ToolButton icon={ArrowRightToLine} label="Trim End" onClick={markOut} disabled={!enabled} tooltip="Set where the clip ends (O)" />
       <ToolButton
         icon={WandSparkles}
         label="Effects"
@@ -272,6 +269,7 @@ export function EditorView() {
   const enabled = useTimelineLayout().items.length > 0;
 
   const hasLinks = useLinkedClips().length > 0;
+  const trimming = useTrim((s) => s.session !== null);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -283,7 +281,7 @@ export function EditorView() {
         <LinkedStrip />
       </div>
       <TransportBar enabled={enabled} />
-      <Toolbar enabled={enabled} />
+      {trimming ? <TrimBar /> : <Toolbar enabled={enabled} />}
       <Timeline />
     </div>
   );

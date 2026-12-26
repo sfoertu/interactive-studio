@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PRESET_DESIGNS } from '../lib/choiceDesign';
 import { itemId, layout, makeClip, project, seq, store } from '../test/helpers';
-import { flowLinks, linkOptions, sceneNumbers } from '../lib/sceneOrder';
+import { editorLinkRows, flowLinks, linkedClips, linkOptions, sceneNumbers } from '../lib/sceneOrder';
 import { holdTrimEnd } from '../lib/sequence';
 import { roundFrame } from '../lib/time';
 import { choiceTitleRuns, choiceTransition, CUT, MAX_CHOICES, MIN_TRIM, normalizeTransitions, playableChoices, pruneLinks, sceneDesign } from './project';
@@ -235,7 +235,8 @@ describe('interactive choices and routing', () => {
   beforeEach(() => project(['a', 10], ['b', 6], ['c', 4]));
 
   it('new choices default to a Cut and stop at the maximum', () => {
-    for (let i = 0; i < MAX_CHOICES + 1; i++) store().addChoice('a', 'b');
+    project(['a', 10], ['b', 6], ['c', 4], ['d', 4], ['e', 4], ['f', 4]);
+    for (const t of ['b', 'c', 'd', 'e', 'f']) store().addChoice('a', t); // one more than the maximum
     const choices = store().clips[0].choices;
     expect(choices).toHaveLength(MAX_CHOICES);
     expect(choices[0].transition).toEqual(CUT);
@@ -292,6 +293,42 @@ describe('interactive choices and routing', () => {
     const id = store().clips[0].choices[0].id;
     store().updateChoice('a', id, { targetClipId: 'c' });
     expect(flowLinks(store().clips)).toEqual([{ id, source: 'a', target: 'c' }]);
+  });
+
+  it('a clip links to several clips: each new link is appended, never twice to the same clip, never to itself', () => {
+    store().addChoice('a', 'c');
+    store().addChoice('a', 'b');
+    store().addChoice('a', 'c'); // already linked: refused
+    store().addChoice('a', 'a'); // itself: refused
+    expect(store().clips[0].choices.map((c) => c.targetClipId)).toEqual(['c', 'b']);
+    // A target another link already has is refused when editing a link too.
+    const [first] = store().clips[0].choices;
+    store().updateChoice('a', first.id, { targetClipId: 'b' });
+    expect(store().clips[0].choices.map((c) => c.targetClipId)).toEqual(['c', 'b']);
+  });
+
+  it('the Leads to list numbers links 1, 2, 3… in link order and renumbers after a removal', () => {
+    project(['a', 4], ['b', 4], ['c', 4], ['d', 4], ['e', 4]);
+    for (const t of ['d', 'b', 'e', 'c']) store().addChoice('a', t);
+    const list = () => linkedClips(store().clips[0], store().clips).map((l) => `${l.number}:${l.target.id}`);
+    expect(list()).toEqual(['1:d', '2:b', '3:e', '4:c']);
+    store().addChoice('a', 'b'); // full (MAX_CHOICES) and a duplicate: nothing changes
+    expect(list()).toHaveLength(MAX_CHOICES);
+    store().removeChoice('a', store().clips[0].choices[1].id);
+    expect(list()).toEqual(['1:d', '2:e', '3:c']);
+  });
+
+  it('the Link to menu numbers linked clips exactly like Leads to (1, 2, 3…), then lists the rest unnumbered', () => {
+    project(['a', 4], ['b', 4], ['c', 4], ['d', 4], ['e', 4]);
+    const rows = () => editorLinkRows(store().clips[0], store().clips).map((r) => `${r.number ?? '-'}:${r.id}`);
+    expect(rows()).toEqual(['-:b', '-:c', '-:d', '-:e']); // never the clip itself
+    store().addChoice('a', 'd');
+    store().addChoice('a', 'c');
+    expect(rows()).toEqual(['1:d', '2:c', '-:b', '-:e']);
+    const cards = linkedClips(store().clips[0], store().clips).map((l) => `${l.number}:${l.target.id}`);
+    expect(rows().slice(0, 2)).toEqual(cards);
+    store().removeChoice('a', store().clips[0].choices[0].id);
+    expect(rows()).toEqual(['1:c', '-:b', '-:d', '-:e']);
   });
 
   it('pre-v6 choices without a transition play as a Cut', () => {

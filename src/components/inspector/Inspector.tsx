@@ -20,7 +20,7 @@ import {
   Volume2,
   WandSparkles,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { effectsFilter, useTimelineLayout, WIPE_DIRECTIONS, type TimelineItem } from '../../lib/sequence';
 import { formatTime } from '../../lib/time';
 import { useMedia, type InspectorSection } from '../../store/media';
@@ -39,7 +39,8 @@ import {
   type WipeDirection,
 } from '../../store/project';
 import { OfflineBadge, PanelHeader, StartBadge, Toggle } from '../ui';
-import { clipNumbers, linkSummary } from '../../lib/sceneOrder';
+import { linkedClips } from '../../lib/sceneOrder';
+import { LinkBadge } from '../editor/LinkBadge';
 import { FxPanel } from './FxPanel';
 import { effectLabel } from '../../lib/fx';
 import { useTexturePack } from '../../lib/texturePack';
@@ -610,13 +611,26 @@ function ClipInspector({ clip }: { clip: Clip }) {
 function ChoicesSummary({ clip }: { clip: Clip }) {
   const clips = useProject((s) => s.clips);
   const n = clip.choices.length;
-  // Same clip numbers as the Editor's Link to menu.
-  const text = linkSummary(clip, clipNumbers(clips));
+  // Same link numbers (1, 2, 3…) as the "Leads to" cards and the Link to menu.
+  const links = useMemo(() => linkedClips(clip, clips), [clip, clips]);
   return (
     <div>
-      <p data-testid="choices-summary" className="truncate text-[12px] text-fg-muted">
-        {text}
-      </p>
+      {links.length === 0 ? (
+        <p data-testid="choices-summary" className="text-[12px] text-fg-muted">
+          Not linked
+        </p>
+      ) : (
+        <ol data-testid="choices-summary" aria-label="Leads to" className="flex flex-col gap-1.5">
+          {links.map((l) => (
+            <li key={l.choice.id} data-number={l.number} data-target={l.target.id} className="flex min-w-0 items-center gap-2 text-[12px] text-fg">
+              <LinkBadge number={l.number} size="sm" />
+              <span className="min-w-0 truncate" title={l.target.name}>
+                {l.target.name}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
       {n > 0 && (
         // The full Choice Design Studio (presets, frames, stamps, animation) for this scene's buttons.
         <button

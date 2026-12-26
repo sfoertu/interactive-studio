@@ -29,14 +29,17 @@ export function BehaviorPanel() {
                   <option value="" disabled>
                     Choose target clip…
                   </option>
-                  {/* A scene never links to itself, so it is not offered. */}
+                  {/* A scene never links to itself (not offered), nor twice to one clip (another link's target is disabled). */}
                   {clips
                     .filter((c) => c.id !== clip.id)
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
+                    .map((c) => {
+                      const taken = clip.choices.some((o) => o.id !== choice.id && o.targetClipId === c.id);
+                      return (
+                        <option key={c.id} value={c.id} disabled={taken}>
+                          {taken ? `${c.name} (already linked)` : c.name}
+                        </option>
+                      );
+                    })}
                 </select>
                 <ChevronDown className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-fg-muted" />
               </div>

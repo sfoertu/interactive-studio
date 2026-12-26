@@ -17,6 +17,7 @@ import { useMedia } from './store/media';
 import { getLayout } from './lib/sequence';
 import { player, usePlayer } from './store/player';
 import { useProject } from './store/project';
+import { applyTrim, cancelTrim, focusTrimEdge, setTrimEdge, useTrim as useTrimStore } from './store/trim';
 
 const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
 
@@ -76,7 +77,7 @@ const isTextField = (el: HTMLElement | null) =>
   Boolean(el?.closest('input:not([type="range"]):not([type="checkbox"]):not([type="color"]), textarea, select, [contenteditable="true"]'));
 
 /**
- * Editor shortcuts: Space play/pause, I/O mark, S split, Home/End jump, ←/→ step 0.1 s (Shift: 1 s),
+ * Editor shortcuts: Space play/pause, I/O open Trim Mode on the start / end, S split, Home/End jump, ←/→ step 0.1 s (Shift: 1 s),
  * Delete removes the selection, Ctrl/⌘+Z undo, Ctrl/⌘+Shift+Z (or Ctrl+Y) redo.
  * While typing in a field every key keeps its normal text-editing meaning.
  */
@@ -86,6 +87,33 @@ function useEditorShortcuts() {
       const m = useMedia.getState();
       if (m.previewOpen || m.exportOpen || m.settingsOpen || m.projectsOpen || m.choiceDesignClipId) return;
       const target = e.target as HTMLElement | null;
+      // Trim Mode: Esc cancels, Enter applies, I / O pick the edge, ← / → move it (Shift: 1 s), Space plays;
+      // other edits (undo, split, delete…) wait until the trim is applied or cancelled.
+      const trim = useTrimStore.getState().session;
+      if (trim) {
+        if (isTextField(target)) return;
+        if (e.metaKey || e.ctrlKey || e.altKey) {
+          if (['z', 'y'].includes(e.key.toLowerCase())) e.preventDefault();
+          return;
+        }
+        const item = getLayout().items.find((i) => i.id === trim.itemId);
+        const value = item ? (trim.edge === 'in' ? item.inPoint : item.outPoint) : 0;
+        if (e.key === 'Escape') cancelTrim();
+        else if (e.key === 'Enter') {
+          if (target?.closest('button')) return;
+          applyTrim();
+        } else if (e.key === ' ') {
+          if (target?.closest('button')) return;
+          player.toggle();
+        } else if (e.key === 'i' || e.key === 'I') focusTrimEdge('in');
+        else if (e.key === 'o' || e.key === 'O') focusTrimEdge('out');
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          const step = (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 0.1);
+          setTrimEdge(trim.edge, Math.round((value + step) * 10) / 10);
+        } else return;
+        e.preventDefault();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !isTextField(target)) {
         const k = e.key.toLowerCase();
         if (k === 'z' || k === 'y') {

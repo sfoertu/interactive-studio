@@ -47,6 +47,66 @@ export interface TimelineLayout {
 }
 
 /**
+ * The time span the timeline's width shows at zoom 1. It grows when the sequence grows past it but never shrinks on
+ * its own, so a trim, delete or split visibly shortens the clip against the same ruler; Fit / zoom re-fit it (null).
+ */
+export function nextTimelineSpan(span: number | null, total: number): number {
+  return span === null || total > span ? total : span;
+}
+
+/** Where one copy sits in Trim Mode's view, on the timeline's display scale (seconds). */
+export interface TrimView {
+  itemId: string;
+  /** Start of the copy's whole source (what is cut off from the head begins here). */
+  fullStart: number;
+  /** The kept range. */
+  keptStart: number;
+  keptEnd: number;
+  /** End of the copy's whole source. */
+  fullEnd: number;
+  /** Cut-off head and tail, in timeline seconds. */
+  head: number;
+  tail: number;
+  /** Sequence time → display time, and back (a time inside a cut-off part maps to the nearest kept edge). */
+  toView: (t: number) => number;
+  fromView: (v: number) => number;
+}
+
+/**
+ * Trim Mode's display: the copy is drawn at its whole source length (the cut-off head and tail shown beside the
+ * kept range) and every later copy moves right to make room. Display only — the stored sequence is untouched.
+ */
+export function trimViewLayout(layout: TimelineLayout, itemId: string): { layout: TimelineLayout; view: TrimView } | null {
+  const it = layout.items.find((i) => i.id === itemId);
+  if (!it) return null;
+  const speed = it.speed || 1;
+  const head = Math.max(0, it.inPoint) / speed;
+  const tail = Math.max(0, it.clip.duration - it.outPoint) / speed;
+  const shift = head + tail;
+  const items = layout.items.map((i) => {
+    if (i.index < it.index) return i;
+    if (i.id !== it.id) return { ...i, start: i.start + shift, end: i.end + shift };
+    return { ...i, inPoint: 0, outPoint: i.clip.duration, length: i.length + shift, end: i.start + i.length + shift };
+  });
+  const fullStart = it.start;
+  const keptStart = it.start + head;
+  const keptEnd = keptStart + it.length;
+  const fullEnd = keptEnd + tail;
+  const view: TrimView = {
+    itemId,
+    fullStart,
+    keptStart,
+    keptEnd,
+    fullEnd,
+    head,
+    tail,
+    toView: (t) => (t < it.start ? t : t <= it.end ? t + head : t + shift),
+    fromView: (v) => (v < fullStart ? v : v < keptStart ? it.start : v <= keptEnd ? v - head : v < fullEnd ? it.end : v - shift),
+  };
+  return { layout: { items, total: layout.total + shift }, view };
+}
+
+/**
  * Display-only shift used while an In edge is dragged: the store has already rippled later items left by `dt`
  * (timeline seconds); shifting the dragged item and everything after it back by `dt` keeps its Out end and the
  * following clips where they were, so the In edge follows the pointer. The ripple shows on release.

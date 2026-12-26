@@ -14,7 +14,7 @@ full-screen interactive viewer overlay.
   version needs a new fixture and migration test. On Windows run it from `C:\…` (PowerShell); a lower-case `c:` working
   directory (Git Bash `/c/…`) makes Vitest load twice and fail with “failed to find the current suite”.
 - `npm run test:smoke [-- <url>]` — dependency-free browser smoke test (`scripts/smoke.mjs`, headless Edge / Chrome over
-  the DevTools protocol, throwaway profile) against a running `npm run dev`: empty state, import, Editor Link to (no self-link, "Linked to 2"), Link Settings popover, edge-grip trim of an unselected clip under a crossfade, Choice
+  the DevTools protocol, throwaway profile) against a running `npm run dev`: empty state, import, Editor Link to (no self-link, no duplicate), multi-link list numbered 1–4 and renumbered after a removal with the Link to menu and the Inspector showing the same numbers, Link Settings popover, edge-grip trim of an unselected clip under a crossfade, Trim Mode (no one-click cut, bracket drag, Cancel, Apply), Choice
   Design Studio, branching Preview, 1080p export, reload recovery, legacy import, Projects dialog, duplicate / rename /
   open, recovery restore, project file, newer-version refusal, second tab read-only, clean console
 - `npm run licenses` — fails if the shipped dependency tree has anything but MIT / ISC or an approved exception with its notice
@@ -89,7 +89,18 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
    trims in the same drag; the grips sit above crossfade bands — only the body slides / reorders, a band is grabbed
    between the grips or by its label): values snap to frames (1/30 s, `roundFrame`) and update
    live (bar, Inspector, playback range); In stays within 0 … Out − `MIN_TRIM` (0.2 s), Out within In + `MIN_TRIM` …
-   the source duration; one undo step per drag. While the In edge is dragged it follows the pointer and the copy's Out
+   the source duration; one undo step per drag. The selected copy's edges are bold amber brackets (`trim-in` / `trim-out`).
+   **Trim Mode** (`store/trim.ts`, `editor/TrimBar.tsx`): Trim Start / Trim End (toolbar, I / O, the clip menu's Trim) never cut
+   on one click — they open Trim Mode on the selected copy (else the one under the playhead). The Trim Bar replaces the
+   timeline toolbar: Start / End fields (type, ▲▼ ±0.1 s, arrows), Use playhead, "Keeps x of y", Cancel (Esc) and Apply Trim
+   (Enter). The timeline draws the copy at its whole source length (`trimViewLayout`, display only): cut-off head / tail
+   hatched and dimmed, amber brackets on the kept range (draggable), an amber cut line at the active edge; overlay and
+   effect tracks dim and clip bodies don't move. The draft applies live inside one open undo gesture (monitor, Inspector,
+   length follow it): Apply = one undo step, Cancel restores the sequence snapshot taken on open (no step); undo, split and
+   delete wait until the mode closes; if the copy disappears the mode closes untouched (`dropTrim`).
+   **Ruler scale:** the timeline width shows a session-only span (`media.timelineSpan`, `nextTimelineSpan`) that grows when the
+   sequence grows but never shrinks on its own, so trims, deletes and splits visibly shorten the clip against the same
+   ruler; only Fit and the zoom slider / ± re-fit it (a newly opened project fits afresh). While the In edge is dragged it follows the pointer and the copy's Out
    end and later clips stay put on screen (`holdTrimEnd`, display only); the ripple shows on release. Preview uses the played item's range; a clip reached by a choice uses its first
    timeline placement, or the whole clip if it isn't on the timeline.
    **Crossfade:** dragging a clip's body left onto the previous clip creates a crossfade over the overlap (blue band
@@ -196,26 +207,33 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
    actions (import, rename, adding / removing choices, targets) are not undoable.
 5. **Shared active clip:** Media Bin, Editor (Link to) and Inspector share one `activeClipId`.
 6. **Inspector:** clip header, Set as Start Scene toggle (the only place to set it), In/Out, collapsible Speed / Audio / Effects / Color (opened on demand,
-   e.g. from the double-click menu), Interactive Choices (a one-line summary with the Link to menu's clip numbers —
-   "Linked to 2", "Linked to 2, 3", "Not linked" — and, with buttons, a quiet **Advanced button design** link that opens the
+   e.g. from the double-click menu), Interactive Choices (the clip's links as "Leads to" rows — the same numbered badge 1, 2, 3… and
+   the target's name — or "Not linked"; and, with buttons, a quiet **Advanced button design** link that opens the
    Choice Design Studio), Transition. A selected animated effect shows its panel on top. Selecting an overlay shows the overlay Inspector
    (timing, text / size / colour / position, logo size / position).
 7. **Links (optional branching — plain editing needs no Start scene or links), in the Editor:** there is no separate
    Story Flow tab (the header has no workspace tabs; a project saved on the old `tab: 'flow'` opens in the Editor). The
    transport bar under the monitor carries, after the aspect toggle, **Link to** (`editor/LinkControl.tsx`) for the selected
    clip (`activeClipId`, so picking a clip in Media or on the timeline updates it): a listbox opening upward over the
-   monitor with **None (Not linked)** and every other clip as "N · name" — never the clip itself. Clip numbers are stable,
-   the Media order (`clipNumbers`), and the Inspector summary uses the same ones. Choosing a clip sets the clip's
-   **primary link** (its first choice that leads to another clip, `primaryLink`): created if missing (default label
-   "Button N"), else its target changes; None removes it. Other links stay and show as a "+N" badge. When linked, a
-   **Link Settings** gear opens a popover with the shared form (`components/LinkForm.tsx`, `ButtonForm` without its target
-   field): Button Text (trash top right), Style Solid | Outline | Glass + colour pill (swatches / hex; clicking the active
-   style again returns to the scene's design), Cut | Fade + duration, button effect (None / Sparkle flash / Glow pulse /
-   Scale pop), Cancel / Save Button — one undo step (adding / removing and targets stay non-undoable); Esc or an outside
-   click closes it. Beside the monitor, **only when the selected clip has links**, `editor/LinkedStrip.tsx` shows a w-52 column headed
-   "Leads to", top-aligned and scrolling, one card per link sorted by clip number (`linkedClips`): the target's aspect-video
-   thumbnail, the navy number badge on the top-left outer corner, its duration (bottom right), the video name below
-   (truncated, full name on hover) and a × on hover that unlinks (`removeChoice`). Clicking a card selects that clip
+   monitor (`editorLinkRows`): the clips already linked first, in link order with the same numbered badge as their
+   "Leads to" card (`LinkBadge`), then every other clip — never the clip itself — unnumbered (a dashed placeholder) until
+   it is linked. One numbering everywhere: menu, cards, Inspector and the Link Settings header ("Link 2 → name") use the
+   link's position, never the Media order. A clip may link to **several** clips: choosing an
+   unlinked row **adds** a link (a new choice, default label "Button N") and the menu stays open; rows already linked show
+   a check and are disabled (a clip is never linked twice: `addChoice` refuses a duplicate target, `updateChoice` keeps
+   the old one, the Studio's Behavior target menu marks used clips "(already linked)"); at `MAX_CHOICES` (4) the menu
+   says "4 of 4 links. Remove one to add another." The trigger reads "N linked" / "None". Beside the monitor, **only when
+   the selected clip has links**, `editor/LinkedStrip.tsx` shows a w-52 column headed "Leads to ›", top-aligned and
+   scrolling, one card per link in link order, numbered **1, 2, 3, 4 by position** (`linkedClips` — the order of the
+   buttons in Preview; renumbered when one is removed): the target's aspect-video thumbnail, the navy number badge (black
+   border, bold white digit) on the top-left outer corner, its duration, the video name (truncated, full name on hover),
+   and on hover a **Link Settings** gear and a × that unlinks (`removeChoice`). When the large cards would not all fit,
+   the list switches to compact rows (small thumbnail, name and duration beside it). The gear opens a popover beside the
+   card with the shared form (`components/LinkForm.tsx`, `ButtonForm` without its target field): Button Text (trash top
+   right), Style Solid | Outline | Glass + colour pill (swatches / hex; clicking the active style again returns to the
+   scene's design), Cut | Fade + duration, button effect (None / Sparkle flash / Glow pulse / Scale pop), Cancel / Save
+   Button — one undo step (adding / removing and targets stay non-undoable); Esc or an outside click closes it. Clicking a
+   card selects that clip
    (`focusClip`: playhead to its first timeline copy). With links the monitor moves flush to the top-left of its area
    (`Monitor align="start"`); without them it stays centred. The data keeps `choices` / `Choice` (v10) with the optional `buttonStyle` / `color` / `effect` (no
    migration; missing = the scene's design). `ChoiceButtons` draws them through `lib/buttonLook.ts` (surface, border, text

@@ -528,10 +528,10 @@ export const useProject = create<ProjectState>()(
       setStartClip: (startClipId) => set({ startClipId }),
 
       addChoice: (clipId, targetClipId = null, label) =>
-        // A scene never links to itself: such a link is not created at all.
+        // A scene never links to itself, nor twice to the same clip: such a link is not created at all.
         targetClipId === clipId ? undefined : set((s) => ({
           clips: mapClip(s.clips, clipId, (c) =>
-            c.choices.length >= MAX_CHOICES
+            c.choices.length >= MAX_CHOICES || (targetClipId !== null && c.choices.some((ch) => ch.targetClipId === targetClipId))
               ? c
               : {
                   ...c,
@@ -557,6 +557,8 @@ export const useProject = create<ProjectState>()(
               const next = { ...ch, ...patch };
               // A scene never links to itself: such a target is refused and the old one kept.
               if (patch.targetClipId === clipId) next.targetClipId = ch.targetClipId === clipId ? null : ch.targetClipId;
+              // Nor twice to the same clip: a target another link already has is refused too.
+              else if (patch.targetClipId && c.choices.some((o) => o.id !== ch.id && o.targetClipId === patch.targetClipId)) next.targetClipId = ch.targetClipId;
               // Editing the plain label keeps the title's formatting on the unchanged characters.
               if (patch.label !== undefined && ch.title && !patch.title) next.title = editRuns(choiceTitleRuns(ch), patch.label);
               return next;

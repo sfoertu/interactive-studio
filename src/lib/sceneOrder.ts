@@ -1,4 +1,4 @@
-import type { Clip } from '../store/project';
+import { linkTarget, type Choice, type Clip } from '../store/project';
 
 /**
  * The story's reading order: breadth-first from the start scene (each scene's links in their order), then the
@@ -88,4 +88,44 @@ export function linkOptions(clip: Clip, clips: readonly Clip[], numbers: Record<
     .filter((c) => c.id !== clip.id)
     .map((c) => ({ id: c.id, number: numbers[c.id], label: `${numbers[c.id]} · ${c.name}` }))
     .sort((a, b) => a.number - b.number);
+}
+
+export interface LinkedClip {
+  choice: Choice;
+  target: Clip;
+  /** Position in the clip's list of links (1, 2, 3…): also the order of its buttons in Preview. */
+  number: number;
+}
+
+/** A clip's links that lead to another clip, in link order and numbered 1, 2, 3… (renumbered when one is removed). */
+export function linkedClips(clip: Clip | null, clips: readonly Clip[]): LinkedClip[] {
+  if (!clip) return [];
+  return clip.choices
+    .flatMap((choice) => {
+      const id = linkTarget(clip, choice, clips);
+      const target = id ? clips.find((c) => c.id === id) : undefined;
+      return target ? [{ choice, target }] : [];
+    })
+    .map((l, i) => ({ ...l, number: i + 1 }));
+}
+
+export interface EditorLinkRow {
+  id: string;
+  name: string;
+  /** The link's number in "Leads to" (1, 2, 3…), or null when this clip is not linked yet. */
+  number: number | null;
+}
+
+/**
+ * The Editor's Link to menu: the clips already linked first, in link order with the same numbers as the "Leads to"
+ * cards, then every other clip (never the clip itself) in Media order, unnumbered until it is linked.
+ */
+export function editorLinkRows(clip: Clip | null, clips: readonly Clip[]): EditorLinkRow[] {
+  if (!clip) return [];
+  const links = linkedClips(clip, clips);
+  const linked = new Set(links.map((l) => l.target.id));
+  return [
+    ...links.map((l) => ({ id: l.target.id, name: l.target.name, number: l.number })),
+    ...clips.filter((c) => c.id !== clip.id && !linked.has(c.id)).map((c) => ({ id: c.id, name: c.name, number: null })),
+  ];
 }

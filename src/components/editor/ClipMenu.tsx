@@ -5,6 +5,7 @@ import { getLayout, splitCheck } from '../../lib/sequence';
 import { useMedia } from '../../store/media';
 import { usePlayer } from '../../store/player';
 import { SPEEDS, useProject } from '../../store/project';
+import { openTrim } from '../../store/trim';
 
 const MENU_W = 216;
 
@@ -123,7 +124,7 @@ export function ClipMenu({ itemId, x, y, onClose }: { itemId: string; x: number;
           deleteSelection();
         })}
       />
-      <MenuItem icon={Crop} label="Trim" onSelect={run(() => useMedia.getState().focusInspector('trim'))} />
+      <MenuItem icon={Crop} label="Trim" onSelect={run(() => openTrim('in', itemId))} />
       <MenuItem
         icon={Scissors}
         label="Split"

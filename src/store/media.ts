@@ -55,6 +55,9 @@ interface MediaState {
   setFxHover: (kind: FxKind | null, asset?: string | null) => void;
   /** Effect hidden on the editor monitor while the Inspector’s Before / After is held (never stored). */
   fxBypassId: string | null;
+  /** Seconds the timeline width shows at zoom 1 (`nextTimelineSpan`); null = fit to the sequence on the next render. */
+  timelineSpan: number | null;
+  setTimelineSpan: (span: number | null) => void;
   setFxBypass: (id: string | null) => void;
   /** Story Flow cards with a link form open (session only): the layout gives them room. */
   flowFormOpen: Record<string, boolean>;
@@ -98,6 +101,8 @@ export const useMedia = create<MediaState>()((set, get) => ({
   fxHoverAsset: null,
   setFxHover: (fxHover, asset = null) => set({ fxHover, fxHoverAsset: fxHover ? asset : null }),
   fxBypassId: null,
+  timelineSpan: null,
+  setTimelineSpan: (timelineSpan) => set({ timelineSpan }),
   setFxBypass: (fxBypassId) => set({ fxBypassId }),
   flowFormOpen: {},
   setFlowFormOpen: (clipId, open) => set((s) => (Boolean(s.flowFormOpen[clipId]) === open ? s : { flowFormOpen: { ...s.flowFormOpen, [clipId]: open } })),

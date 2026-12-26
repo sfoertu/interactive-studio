@@ -3,7 +3,7 @@
 // touches your own project data.
 //
 // Checks: a pre-library (localStorage) project is imported and its key left byte-for-byte · empty state ·
-// import of two generated clips · Editor Link to dropdown · Link Settings popover · edge-grip trim under a crossfade · Choice Design Studio · branching Preview
+// import of two generated clips · Editor Link to dropdown · multi-link list 1–4 + renumbering · Link Settings popover · edge-grip trim under a crossfade · Trim Mode (no one-click cut, drag, Cancel, Apply) · Choice Design Studio · branching Preview
 // shows the choice · 1080p MP4 export · project + media survive a reload (autosave) · Projects dialog ·
 // duplicate / rename / open keep media links · recovery point restore · save-to-file view says videos are not
 // included + project file round trip · a newer-version project is refused untouched · a second tab is
@@ -132,26 +132,68 @@ await check('import 2 synthetic clips', async () => {
   return { pass: s.clips.length === 2 && s.sequence.length === 2 && s.clips.every((c) => c.thumbnail.startsWith('data:image/')), clips: s.clips.length, items: s.sequence.length };
 });
 
-await check('Editor Link to: links clip 1 to clip 2 (never to itself)', async () => {
+await check('Editor Link to: links clip 1 to clip 2 (never to itself, never twice)', async () => {
   const { useProject } = await import('/src/store/project.ts');
   const st = useProject.getState(); const [a, b] = st.clips; st.setActiveClip(a.id);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(300);
   const noFlowTab = ![...document.querySelectorAll('header button, nav button')].some((x) => /Story Flow/.test(x.textContent));
   document.querySelector('[data-testid=editor-link-target]')?.click(); await sleep(200);
-  const options = [...document.querySelectorAll('[data-testid=editor-link-option]')].map((o) => o.textContent.trim());
-  [...document.querySelectorAll('[data-testid=editor-link-option]')].find((o) => o.textContent.trim().startsWith('2'))?.click(); await sleep(300);
+  const opts = () => [...document.querySelectorAll('[data-testid=editor-link-option]')];
+  const options = opts().map((o) => o.textContent.trim());
+  const unnumbered = !opts()[0]?.dataset.number; // not linked yet: no number
+  opts().find((o) => o.textContent.includes(b.name))?.click(); await sleep(300);
+  const linkedMark = opts()[0]?.dataset.linked === 'true' && opts()[0]?.getAttribute('aria-disabled') === 'true' && opts()[0]?.dataset.number === '1';
+  opts()[0]?.click(); await sleep(200); // already linked: no second link
+  document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await sleep(200);
   const ch = useProject.getState().clips[0].choices;
-  const summary = document.querySelector('[data-testid=choices-summary]')?.textContent ?? '';
+  const summary = [...document.querySelectorAll('[data-testid=choices-summary] li')].map((li) => `${li.dataset.number}:${li.dataset.target}`).join(',');
   const value = document.querySelector('[data-testid=editor-link-value]')?.textContent ?? '';
-  const thumbs = [...document.querySelectorAll('[data-testid=link-thumb]')].map((t) => t.getAttribute('data-target'));
-  return { pass: noFlowTab && options.length === 2 && options[0].startsWith('None') && !options.some((o) => o.includes(a.name)) && ch.length === 1 && ch[0].targetClipId === b.id && summary === 'Linked to 2' && value === b.name && thumbs.length === 1 && thumbs[0] === b.id, noFlowTab, options, links: ch.length, summary, value, thumbs: thumbs.length };
+  const thumbs = [...document.querySelectorAll('[data-testid=link-thumb]')].map((t) => [t.getAttribute('data-target'), t.getAttribute('data-number')]);
+  return { pass: noFlowTab && options.length === 1 && options[0].includes(b.name) && unnumbered && !options.some((o) => o.includes(a.name)) && linkedMark && ch.length === 1 && ch[0].targetClipId === b.id && summary === `1:${b.id}` && value === '1 linked' && thumbs.length === 1 && thumbs[0][0] === b.id && thumbs[0][1] === '1',
+    noFlowTab, options, unnumbered, linkedMark, links: ch.length, summary, value, thumbs };
+});
+
+await check('multi-link: several links stack 1, 2, 3, 4, renumber after a removal, and Link to / Leads to / Inspector show the same numbers', async () => {
+  const { useProject, MAX_CHOICES } = await import('/src/store/project.ts');
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const st = useProject.getState(); const a = st.clips[0]; const b = st.clips[1];
+  // Three extra (offline) clips just for linking; removed again below, so later checks see the original project.
+  const extra = ['x1', 'x2', 'x3'].map((n) => ({ ...st.clips[1], id: `smoke-${n}`, name: `Extra ${n}`, fileName: `${n}.mp4`, choices: [] }));
+  for (const c of extra) useProject.getState().addClip(c);
+  useProject.getState().setActiveClip(a.id); await sleep(300);
+  const pick = async (id) => { document.querySelector('[data-testid=editor-link-target]')?.click(); await sleep(150);
+    const name = useProject.getState().clips.find((c) => c.id === id).name;
+    [...document.querySelectorAll('[data-testid=editor-link-option]')].find((o) => o.textContent.includes(name))?.click(); await sleep(150);
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await sleep(150); };
+  for (const id of ['smoke-x3', 'smoke-x1', 'smoke-x2']) await pick(id);
+  const list = () => [...document.querySelectorAll('[data-testid=link-thumb]')].map((t) => `${t.querySelector('[data-testid=link-thumb-number]').textContent}:${t.getAttribute('data-target')}`);
+  const inspector = () => [...document.querySelectorAll('[data-testid=choices-summary] li')].map((li) => `${li.dataset.number}:${li.dataset.target}`);
+  const menu = () => [...document.querySelectorAll('[data-testid=editor-link-option][data-number]')].map((o) => `${o.querySelector('[data-testid=link-badge]')?.textContent}:${o.dataset.target}`);
+  const four = list();
+  document.querySelector('[data-testid=editor-link-target]')?.click(); await sleep(150);
+  const fullNote = /of \d+ links/.test(document.querySelector('[data-testid=editor-link-menu]')?.textContent ?? '');
+  const menuFour = menu(); const inspFour = inspector();
+  document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await sleep(150);
+  document.querySelectorAll('[data-testid=link-thumb-unlink]')[1]?.click(); await sleep(300); // remove link 2 (x3)
+  const three = list();
+  document.querySelector('[data-testid=editor-link-target]')?.click(); await sleep(150);
+  const menuThree = menu(); const inspThree = inspector();
+  document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await sleep(150);
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  for (const c of extra) useProject.getState().removeClip(c.id);
+  await sleep(300);
+  const back = useProject.getState().clips[0].choices.map((c) => c.targetClipId);
+  return { pass: JSON.stringify(four) === JSON.stringify([`1:${b.id}`, '2:smoke-x3', '3:smoke-x1', '4:smoke-x2']) && four.length === MAX_CHOICES && fullNote
+      && JSON.stringify(three) === JSON.stringify([`1:${b.id}`, '2:smoke-x1', '3:smoke-x2'])
+      && same(menuFour, four) && same(inspFour, four) && same(menuThree, three) && same(inspThree, three) && back.length === 1 && back[0] === b.id && useProject.getState().clips.length === 2,
+    four, menuFour, inspFour, fullNote, three, menuThree, inspThree, back };
 });
 
 await check('Link Settings edits the link’s button', async () => {
   const { useProject } = await import('/src/store/project.ts');
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  document.querySelector('[data-testid=editor-link-settings]')?.click(); await sleep(300);
+  document.querySelector('[data-testid=link-thumb-settings]')?.click(); await sleep(300);
   const pop = document.querySelector('[data-testid=editor-link-popover]');
   const input = pop?.querySelector('[data-testid=button-text]');
   if (input) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Go next'); input.dispatchEvent(new Event('input', { bubbles: true })); }
@@ -181,7 +223,9 @@ await check('Link Settings edits the link’s button', async () => {
   };
   if (prep.in) await drag(prep.in, 50);
   const afterIn = await evaluate(send, async () => { const { useProject } = await import('/src/store/project.ts'); const st = useProject.getState(); const it = st.sequence[1]; return { inPoint: it.inPoint, outPoint: it.outPoint, crossfade: it.transition?.duration ?? 0, selected: st.selectedItemId === it.id }; }, []);
-  if (prep.out) await drag(prep.out, -50);
+  // Measure the right grip again: the left trim shortened the clip in place (the ruler scale doesn't re-fit).
+  const outGrip = await evaluate(send, async () => { const { useProject } = await import('/src/store/project.ts'); const id = useProject.getState().sequence[1].id; const r = document.querySelector(`[data-testid=item-edge-out][data-item-id="${id}"]`)?.getBoundingClientRect() ?? document.querySelector('[data-testid=trim-out]')?.getBoundingClientRect(); return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, []);
+  if (outGrip) await drag(outGrip, -50);
   const afterOut = await evaluate(send, async (before) => {
     const { useProject } = await import('/src/store/project.ts'); const st = useProject.getState(); const it = st.sequence[1];
     const r = { inPoint: it.inPoint, outPoint: it.outPoint };
@@ -191,6 +235,46 @@ await check('Link Settings edits the link’s button', async () => {
   record('edge grips trim an unselected clip under a crossfade', {
     pass: !!prep.in?.onTop && !!prep.out?.onTop && afterIn.inPoint > 0.3 && afterIn.outPoint === JSON.parse(prep.before).out && afterIn.crossfade === 1 && afterIn.selected && afterOut.outPoint < JSON.parse(prep.before).out - 0.3 && afterOut.inPoint === afterIn.inPoint,
     gripOnTop: [!!prep.in?.onTop, !!prep.out?.onTop], afterIn, afterOut,
+  });
+}
+
+{
+  // Trim Mode: Trim Start opens it without cutting; a real drag on the amber bracket moves the draft live;
+  // Cancel restores the copy exactly; typed Start / End + Apply Trim keep the range (then undone for later checks).
+  const open = await evaluate(send, async () => {
+    const { useProject } = await import('/src/store/project.ts'); const { player } = await import('/src/store/player.ts');
+    const st = useProject.getState(); st.selectItem(st.sequence[0].id); player.seek(0.1);
+    const before = JSON.stringify(useProject.getState().sequence);
+    [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Trim Start')?.click();
+    await new Promise((r) => setTimeout(r, 400));
+    const h = document.querySelector('[data-testid=trim-in]')?.getBoundingClientRect();
+    return { before, uncut: JSON.stringify(useProject.getState().sequence) === before, bar: !!document.querySelector('[data-testid=trim-bar]'), bracket: h && { x: h.left + h.width / 2, y: h.top + h.height / 2 } };
+  }, []);
+  if (open.bracket) {
+    const g = open.bracket;
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: g.x, y: g.y });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: g.x, y: g.y, button: 'left', clickCount: 1 });
+    for (let k = 1; k <= 10; k++) { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: g.x + 6 * k, y: g.y, button: 'left', buttons: 1 }); await sleep(30); }
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: g.x + 60, y: g.y, button: 'left', clickCount: 1 }); await sleep(300);
+  }
+  const out = await evaluate(send, async (before) => {
+    const { useProject } = await import('/src/store/project.ts'); const { useTrim } = await import('/src/store/trim.ts'); const { undoEdit } = await import('/src/lib/commands.ts');
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const item = () => useProject.getState().sequence[0];
+    const dragged = item().inPoint; const stillOpen = !!useTrim.getState().session; const hatched = document.querySelectorAll('[data-testid=trim-cutoff]').length;
+    document.querySelector('[data-testid=trim-cancel]')?.click(); await sleep(300);
+    const restored = JSON.stringify(useProject.getState().sequence) === before && !useTrim.getState().session;
+    [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Trim End')?.click(); await sleep(300);
+    const set = (label, text) => { const el = document.querySelector(`input[aria-label="${label}"]`); el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, text); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); el.blur(); };
+    set('Trim start', '1'); set('Trim end', '3.5'); await sleep(200);
+    document.querySelector('[data-testid=trim-apply]')?.click(); await sleep(300);
+    const applied = { inPoint: item().inPoint, outPoint: item().outPoint, closed: !useTrim.getState().session };
+    undoEdit(); await sleep(200);
+    return { dragged, stillOpen, hatched, restored, applied, undone: JSON.stringify(useProject.getState().sequence) === before };
+  }, [open.before]);
+  record('Trim Mode: Trim Start does not cut; drag, Cancel and Apply', {
+    pass: open.uncut && open.bar && !!open.bracket && out.dragged > 0.3 && out.stillOpen && out.hatched >= 2 && out.restored && out.applied.inPoint === 1 && out.applied.outPoint === 3.5 && out.applied.closed && out.undone,
+    uncut: open.uncut, bar: open.bar, ...out,
   });
 }
 

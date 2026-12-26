@@ -19,6 +19,8 @@ import {
   effectsFilter,
   getLayout,
   holdTrimEnd,
+  nextTimelineSpan,
+  trimViewLayout,
   useTimelineLayout,
   type TimelineItem,
 } from '../../lib/sequence';
@@ -26,6 +28,8 @@ import { clamp, formatTime, roundFrame, roundTenth } from '../../lib/time';
 import { beginGesture, endGesture } from '../../store/history';
 import { useMedia } from '../../store/media';
 import { player, seekToTrimEdge, usePlayer } from '../../store/player';
+import { focusTrimEdge, useTrim } from '../../store/trim';
+import { useLibrary } from '../../store/library';
 import { MIN_FX, transitionLabel, useProject, type ClipEffect, type Overlay } from '../../store/project';
 import { effectLabel } from '../../lib/fx';
 import { useTexturePack } from '../../lib/texturePack';
@@ -184,9 +188,16 @@ export function Timeline() {
   const storeLayout = useTimelineLayout();
   /** While an In edge is dragged: the dragged item's index and the display shift that holds its Out end in place. */
   const [trimHold, setTrimHold] = useState<{ index: number; dt: number } | null>(null);
+  /** Trim Mode: the copy is drawn at its whole source length, cut-off head / tail beside the kept range. */
+  const trimSession = useTrim((s) => s.session);
+  const trimMode = useMemo(
+    () => (trimSession ? trimViewLayout(storeLayout, trimSession.itemId) : null),
+    [storeLayout, trimSession],
+  );
+  const tv = trimMode?.view ?? null;
   const layout = useMemo(
-    () => (trimHold ? holdTrimEnd(storeLayout, trimHold.index, trimHold.dt) : storeLayout),
-    [storeLayout, trimHold],
+    () => (trimMode ? trimMode.layout : trimHold ? holdTrimEnd(storeLayout, trimHold.index, trimHold.dt) : storeLayout),
+    [storeLayout, trimHold, trimMode],
   );
   const hasClips = useProject((s) => s.clips.length > 0);
   const zoom = useProject((s) => s.timelineZoom);
@@ -228,13 +239,26 @@ export function Timeline() {
   const selectedFxId = useMedia((s) => s.selectedFxId);
   useTexturePack(); // texture strips are named once the pack manifest has loaded
   const fxStrips = useMemo(
-    () => layout.items.flatMap((item) => item.fx.map((e) => ({ item, e, id: e.id, start: item.start + e.start, end: item.start + e.start + e.duration }))),
-    [layout],
+    () =>
+      layout.items.flatMap((item) => {
+        const base = item.start + (tv && item.id === tv.itemId ? tv.head : 0);
+        return item.fx.map((e) => ({ item, e, id: e.id, start: base + e.start, end: base + e.start + e.duration }));
+      }),
+    [layout, tv],
   );
   const fxLanes = useMemo(() => overlayLanes(fxStrips), [fxStrips]);
   const hasItems = layout.items.length > 0;
   const overlayEnd = overlays.reduce((m, o) => Math.max(m, o.end), 0);
-  const duration = hasItems ? Math.max(layout.total, overlayEnd, scaleLock ?? 0, 0.1) : EMPTY_DURATION;
+  // The ruler scale only re-fits on Fit / zoom: a shorter sequence keeps the span, so trims visibly shrink in place.
+  const span = useMedia((s) => s.timelineSpan);
+  const fitTotal = Math.max(storeLayout.total, overlayEnd, 0.1);
+  useEffect(() => {
+    const next = hasItems ? nextTimelineSpan(span, fitTotal) : null;
+    if (next !== span) useMedia.getState().setTimelineSpan(next);
+  }, [hasItems, fitTotal, span]);
+  const projectId = useLibrary((s) => s.currentId);
+  useEffect(() => useMedia.getState().setTimelineSpan(null), [projectId]); // another project fits afresh
+  const duration = hasItems ? Math.max(layout.total, overlayEnd, span ?? 0, scaleLock ?? 0, 0.1) : EMPTY_DURATION;
   const contentW = Math.max(0, viewportW - PAD * 2) * zoom;
   const pps = contentW > 0 ? contentW / duration : 0;
   const x = (t: number) => PAD + t * pps;
@@ -284,14 +308,21 @@ export function Timeline() {
   const onScrub = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!hasItems || e.button !== 0) return;
     player.pause();
-    player.seek(timeAt(e.clientX));
-    trackPointer(e, (ev) => player.seek(timeAt(ev.clientX)));
+    const seq = (v: number) => (tv ? tv.fromView(v) : v); // Trim Mode draws on its own display scale
+    player.seek(seq(timeAt(e.clientX)));
+    trackPointer(e, (ev) => player.seek(seq(timeAt(ev.clientX))));
   };
 
   /* ---------- Click to select · slide to crossfade · drag further to reorder ---------- */
   const onItemPointerDown = (item: TimelineItem, asTransition = false) => (e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0) return;
     e.stopPropagation();
+    if (tv) {
+      // Trim Mode: clip bodies don't move; a click only moves the playhead.
+      player.pause();
+      player.seek(tv.fromView(timeAt(e.clientX)));
+      return;
+    }
     const now = performance.now();
     const last = clickRef.current;
     if (!last || last.itemId !== item.id || now - last.at > DOUBLE_CLICK_MS) {
@@ -356,6 +387,7 @@ export function Timeline() {
   /* ---------- Double-click: clip menu, playhead stays where it was ---------- */
   const onItemDoubleClick = (item: TimelineItem) => (e: ReactMouseEvent<HTMLElement>) => {
     e.stopPropagation();
+    if (tv) return;
     const before = clickRef.current;
     if (before?.itemId === item.id) player.seek(before.time);
     clickRef.current = null;
@@ -376,8 +408,13 @@ export function Timeline() {
     useMedia.getState().selectTransition(null);
     useMedia.getState().selectFx(null);
     clickRef.current = null;
+    if (trimSession) {
+      if (item.id !== trimSession.itemId) return;
+      focusTrimEdge(edge);
+    }
     const startX = e.clientX;
-    const { inPoint, outPoint, speed, end } = item;
+    // Stored values: in Trim Mode the drawn copy is the whole source, not the kept range.
+    const { inPoint, outPoint, speed, end } = getLayout().items.find((i) => i.id === item.id) ?? item;
     // Handles move in timeline seconds; In/Out are source seconds (× speed). Values snap to frames so the edge
     // follows the pointer smoothly; the store clamps them (0 … source duration, at least MIN_TRIM long).
     const perPx = pps > 0 ? speed / pps : 0;
@@ -390,7 +427,7 @@ export function Timeline() {
         const { setTrim } = useProject.getState();
         setTrim(item.id, edge === 'in' ? { inPoint: roundFrame(inPoint + dt) } : { outPoint: roundFrame(outPoint + dt) });
         seekToTrimEdge(item.id, edge);
-        if (edge === 'in') {
+        if (edge === 'in' && !trimSession) {
           // The store ripples later clips at once; on screen the Out end stays put until the pointer is released.
           const now = getLayout().items.find((i) => i.id === item.id);
           setTrimHold(now ? { index: now.index, dt: end - now.end } : null);
@@ -531,8 +568,17 @@ export function Timeline() {
   const totalW = contentW + PAD * 2;
   // During an In-edge drag the playhead sits on the dragged edge, which is drawn shifted by the hold.
   const heldFrom = trimHold ? storeLayout.items[trimHold.index]?.start : undefined;
-  const playheadView = trimHold && heldFrom !== undefined && currentTime >= heldFrom - 1e-6 ? currentTime + trimHold.dt : currentTime;
+  const playheadView = tv
+    ? tv.toView(currentTime)
+    : trimHold && heldFrom !== undefined && currentTime >= heldFrom - 1e-6
+      ? currentTime + trimHold.dt
+      : currentTime;
   const selected = layout.items.find((i) => i.id === selectedItemId) ?? null;
+  // Its stored In / Out (in Trim Mode the drawn copy is the whole source, 0 … duration).
+  const selectedStored = selected ? (storeLayout.items.find((i) => i.id === selected.id) ?? selected) : null;
+  // The selected copy's kept range on screen (in Trim Mode it sits inside the whole-source bar).
+  const keptL = selected ? (tv && tv.itemId === selected.id ? tv.keptStart : selected.start) : 0;
+  const keptR = selected ? (tv && tv.itemId === selected.id ? tv.keptEnd : selected.end) : 0;
   const lineX = dropBoundary !== null ? x(boundaryTime(layout, dropBoundary)) : null;
 
   // Transition regions in project time. Labels sit along the bottom of V1 (clip names are at the top),
@@ -595,7 +641,7 @@ export function Timeline() {
           </div>
 
           {/* Overlay track: titles, subtitles, logos */}
-          <div className="relative border-t border-line" style={{ height: OV_H }} data-testid="overlay-track">
+          <div className={`relative border-t border-line ${tv ? 'pointer-events-none opacity-35' : ''}`} style={{ height: OV_H }} data-testid="overlay-track">
             {hasItems && overlays.length === 0 && (
               <span className="pointer-events-none absolute top-1/2 -translate-y-1/2 text-[11px] text-fg-subtle" style={{ left: PAD + 4 }}>
                 Add a title, subtitle or logo with the buttons on the left
@@ -637,7 +683,7 @@ export function Timeline() {
           </div>
 
           {/* Effect strips (each belongs to the clip below it) */}
-          <div className="relative border-t border-line" style={{ height: FX_H }} data-testid="fx-track">
+          <div className={`relative border-t border-line ${tv ? 'pointer-events-none opacity-35' : ''}`} style={{ height: FX_H }} data-testid="fx-track">
             {hasItems && fxStrips.length === 0 && (
               <span className="pointer-events-none absolute top-1/2 -translate-y-1/2 text-[11px] text-fg-subtle" style={{ left: PAD + 4 }}>
                 Effects from the library appear here, above their clip
@@ -787,9 +833,30 @@ export function Timeline() {
                 </div>
               );
             })}
+            {/* Trim Mode: what will be cut off, dimmed and hatched. */}
+            {tv &&
+              [
+                [tv.fullStart, tv.keptStart],
+                [tv.keptEnd, tv.fullEnd],
+              ].map(([a, b], k) =>
+                b - a > 1e-6 ? (
+                  <div
+                    key={`cut-${k}`}
+                    data-testid="trim-cutoff"
+                    aria-hidden
+                    className="pointer-events-none absolute inset-y-2.5 z-[8] rounded-sm bg-black/55"
+                    style={{
+                      left: x(a) + 1,
+                      width: Math.max(0, (b - a) * pps - 2),
+                      backgroundImage: 'repeating-linear-gradient(135deg, rgba(251,191,36,0.22) 0 2px, transparent 2px 9px)',
+                    }}
+                  />
+                ) : null,
+              )}
             {/* Edge grips on every copy, above the crossfade bands (a band covers both edges it joins); the selected
                 copy's handles sit above these. Only a clip's body slides / reorders. */}
             {!reorder &&
+              !tv &&
               layout.items.flatMap((item) =>
                 item.length * pps <= 30
                   ? []
@@ -808,8 +875,8 @@ export function Timeline() {
             {selected &&
               !reorder &&
               (['in', 'out'] as const).map((edge) => {
-                const value = edge === 'in' ? selected.inPoint : selected.outPoint;
-                const hx = edge === 'in' ? x(selected.start) + 1 : x(selected.end) - 11;
+                const value = edge === 'in' ? selectedStored!.inPoint : selectedStored!.outPoint;
+                const hx = edge === 'in' ? x(keptL) + 1 : x(keptR) - 13;
                 return (
                   <div
                     key={edge}
@@ -823,12 +890,20 @@ export function Timeline() {
                     data-testid={`trim-${edge}`}
                     onPointerDown={onTrimStart(selected, edge)}
                     onKeyDown={onTrimKey(selected, edge)}
-                    className={`absolute inset-y-2.5 z-10 flex w-2.5 cursor-ew-resize touch-none items-center justify-center bg-accent transition-shadow ${
-                      edge === 'in' ? 'rounded-l-md' : 'rounded-r-md'
-                    } ${trimPulse ? 'animate-pulse shadow-[0_0_0_3px_rgba(59,130,246,0.45)]' : ''}`}
+                    className={`group/bracket absolute inset-y-1.5 z-10 w-3 cursor-ew-resize touch-none outline-none ${
+                      trimPulse ? 'animate-pulse' : ''
+                    }`}
                     style={{ left: hx }}
                   >
-                    <span className="h-5 w-0.5 rounded-full bg-white/80" />
+                    {/* Bold amber bracket: a 4 px bar with serifs pointing into the kept range. */}
+                    <span
+                      aria-hidden
+                      className={`absolute inset-y-0 w-1 rounded-full bg-amber-400 shadow-[0_0_0_1px_rgba(0,0,0,0.6)] group-hover/bracket:bg-amber-300 group-focus-visible/bracket:ring-2 group-focus-visible/bracket:ring-white ${
+                        edge === 'in' ? 'left-0' : 'right-0'
+                      }`}
+                    />
+                    <span aria-hidden className={`absolute top-0 h-1 w-3 rounded-full bg-amber-400 ${edge === 'in' ? 'left-0' : 'right-0'}`} />
+                    <span aria-hidden className={`absolute bottom-0 h-1 w-3 rounded-full bg-amber-400 ${edge === 'in' ? 'left-0' : 'right-0'}`} />
                   </div>
                 );
               })}
@@ -836,6 +911,25 @@ export function Timeline() {
 
           {/* A1 */}
           <div className="relative border-t border-line" style={{ height: A1_H }}>
+            {tv &&
+              [
+                [tv.fullStart, tv.keptStart],
+                [tv.keptEnd, tv.fullEnd],
+              ].map(([a, b], k) =>
+                b - a > 1e-6 ? (
+                  <div
+                    key={`cut-${k}`}
+                    data-testid="trim-cutoff"
+                    aria-hidden
+                    className="pointer-events-none absolute inset-y-2.5 z-[8] rounded-sm bg-black/55"
+                    style={{
+                      left: x(a) + 1,
+                      width: Math.max(0, (b - a) * pps - 2),
+                      backgroundImage: 'repeating-linear-gradient(135deg, rgba(251,191,36,0.22) 0 2px, transparent 2px 9px)',
+                    }}
+                  />
+                ) : null,
+              )}
             {!hasItems && (
               <div className="absolute inset-y-2.5 rounded-md border border-dashed border-line-strong" style={{ left: PAD, right: PAD }} />
             )}
@@ -943,15 +1037,17 @@ export function Timeline() {
                 key={edge}
                 onPointerDown={onTrimStart(selected, edge)}
                 data-testid={`trim-badge-${edge}`}
-                className="absolute z-20 cursor-ew-resize touch-none rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white shadow"
+                className={`absolute z-20 cursor-ew-resize touch-none rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums shadow ${
+                  !tv || trimSession?.edge === edge ? 'bg-amber-400 text-black' : 'border border-amber-400/70 bg-canvas text-amber-300'
+                }`}
                 style={{
-                  left: edge === 'in' ? x(selected.start) : x(selected.end),
+                  left: edge === 'in' ? x(keptL) : x(keptR),
                   top: RULER_H - 11,
                   // Centred on their edges; on a short copy they sit outside the edges so they never overlap.
-                  transform: (selected.end - selected.start) * pps < 64 ? (edge === 'in' ? 'translateX(-100%)' : 'none') : 'translateX(-50%)',
+                  transform: (keptR - keptL) * pps < 64 ? (edge === 'in' ? 'translateX(-100%)' : 'none') : 'translateX(-50%)',
                 }}
               >
-                {formatTime(edge === 'in' ? selected.inPoint : selected.outPoint)}
+                {formatTime(edge === 'in' ? selectedStored!.inPoint : selectedStored!.outPoint)}
               </span>
             ))}
 
@@ -966,12 +1062,22 @@ export function Timeline() {
             </div>
           )}
 
+          {/* Trim Mode: the active cut point, amber so it never reads as the white playhead. */}
+          {tv && trimSession && (
+            <div
+              data-testid="trim-cut-line"
+              aria-hidden
+              className="pointer-events-none absolute bottom-0 z-[29] w-0.5 -translate-x-1/2 bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.7)]"
+              style={{ left: x(trimSession.edge === 'in' ? tv.keptStart : tv.keptEnd), top: RULER_H }}
+            />
+          )}
+
           {/* Playhead */}
           {hasItems && (
             <div className="pointer-events-none absolute inset-y-0 z-30" style={{ left: x(playheadView) }}>
               <div className="absolute inset-y-0 -translate-x-1/2 border-l border-fg" />
               <span className="pointer-events-auto absolute top-1.5 -translate-x-1/2 cursor-ew-resize rounded-md bg-fg px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-canvas shadow">
-                {formatTime(playheadView)}
+                {formatTime(tv ? currentTime : playheadView)}
               </span>
             </div>
           )}
