@@ -5,6 +5,7 @@ import { useProject, type FxKind, type OverlayKind } from '../store/project';
 import { DEFAULT_INTENSITY, defaultParams, FX_LIBRARY } from './fx';
 import { captureLastFrame, downloadBlob } from './frameGrab';
 import { getLayout, itemAt, splitCheck } from './sequence';
+import { audioSplitCheck } from './audio';
 import { clamp, roundTenth } from './time';
 
 /** Keeps the playhead inside the (possibly shorter) timeline after an edit. */
@@ -30,6 +31,18 @@ export function splitTarget(itemId?: string | null) {
 
 /** Splits a timeline item at the playhead into two independent parts. */
 export function splitAtPlayhead(itemId?: string | null) {
+  // A selected audio clip (lanes A2…) is cut instead of the picture.
+  const audioId = useMedia.getState().selectedAudioId;
+  const audio = !itemId && audioId ? useProject.getState().audioClips.find((a) => a.id === audioId) : undefined;
+  if (audio) {
+    const at = usePlayer.getState().currentTime;
+    if (!audioSplitCheck(audio, at).ok) return false;
+    player.pause();
+    const second = useProject.getState().splitAudioClip(audio.id, at);
+    // The piece after the cut stays selected, so its own Inspector (and Download .wav) is one click away.
+    if (second) useMedia.getState().selectAudio(second);
+    return second !== null;
+  }
   const { item, t, check } = splitTarget(itemId);
   if (!item || !check.ok) return false;
   player.pause();
@@ -69,10 +82,18 @@ export function applyFx(kind: FxKind, asset?: string) {
   return id;
 }
 
-/** Delete: the selected effect, else overlay, else transition, else the selected timeline copy (Media keeps the file). */
+/**
+ * Delete: the selected audio clip, else effect, else overlay, else transition, else the selected timeline copy (Media
+ * keeps the file).
+ */
 export function deleteSelection() {
   const s = useProject.getState();
   const media = useMedia.getState();
+  if (media.selectedAudioId && s.audioClips.some((a) => a.id === media.selectedAudioId)) {
+    s.removeAudioClip(media.selectedAudioId);
+    media.selectAudio(null);
+    return true;
+  }
   const fxItem = s.sequence.find((i) => i.id === s.selectedItemId && i.fx?.some((e) => e.id === media.selectedFxId));
   if (fxItem && media.selectedFxId) {
     s.removeFx(fxItem.id, media.selectedFxId);

@@ -1,8 +1,9 @@
 import { maybeKeep } from '../store/keep';
-import { pickWithHandles, rememberHandle } from '../store/links';
+import { AUDIO_TYPES, MEDIA_TYPES, pickWithHandles, rememberHandle } from '../store/links';
 import { useMedia } from '../store/media';
-import { useProject, type Clip } from '../store/project';
-import { computeWaveform, probeVideo } from './media';
+import { usePlayer } from '../store/player';
+import { isAudioSource, useProject, type Clip } from '../store/project';
+import { computeWaveform, probeAudio, probeVideo } from './media';
 
 export const ACCEPT_ATTR = '.mp4,.webm,video/mp4,video/webm';
 
@@ -11,6 +12,13 @@ const SUPPORTED_TYPES = new Set(['video/mp4', 'video/webm']);
 
 export const isSupportedFile = (file: File) =>
   SUPPORTED_EXT.test(file.name) || SUPPORTED_TYPES.has(file.type);
+
+export const AUDIO_ACCEPT_ATTR = '.mp3,.wav,audio/mpeg,audio/wav,audio/x-wav,audio/wave';
+const AUDIO_EXT = /\.(mp3|wav)$/i;
+const AUDIO_MIME = new Set(['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/wave', 'audio/vnd.wave']);
+
+/** An .mp3 / .wav file (Import Audio). */
+export const isAudioFile = (file: File) => AUDIO_EXT.test(file.name) || AUDIO_MIME.has(file.type);
 
 const stripExtension = (name: string) => name.replace(/\.[^.]+$/, '') || name;
 
@@ -34,7 +42,10 @@ type Handles = Map<File, FileSystemFileHandle>;
 export async function importFiles(input: FileList | File[], opts: { handles?: Handles } = {}) {
   const files = Array.from(input);
   const supported = files.filter(isSupportedFile);
-  const skipped = files.length - supported.length;
+  // Audio files dropped with videos go to Import Audio (placed on the audio lanes, not on V1).
+  const audio = files.filter((f) => !isSupportedFile(f) && isAudioFile(f));
+  if (audio.length) await importAudioFiles(audio, { handles: opts.handles });
+  const skipped = files.length - supported.length - audio.length;
   const media = useMedia.getState();
   let imported = 0;
   let relinked = 0;
@@ -100,13 +111,14 @@ export async function importFiles(input: FileList | File[], opts: { handles?: Ha
 /** Points an existing (usually offline) clip at a new local file. */
 export async function relinkClip(clipId: string, file: File, opts: { quiet?: boolean; handle?: FileSystemFileHandle } = {}) {
   const notify = useMedia.getState().showNotice;
-  if (!isSupportedFile(file)) {
-    notify('Only .mp4 and .webm files can be linked.', 'warning');
+  const audioSource = isAudioSource(useProject.getState().clips.find((c) => c.id === clipId) ?? {});
+  if (audioSource ? !isAudioFile(file) : !isSupportedFile(file)) {
+    notify(audioSource ? 'Only .mp3 and .wav files can be linked to an audio clip.' : 'Only .mp4 and .webm files can be linked.', 'warning');
     return false;
   }
   const url = URL.createObjectURL(file);
   try {
-    const probe = await probeVideo(url);
+    const probe = audioSource ? { ...(await probeAudio(url)), width: 0, height: 0, thumbnail: '' } : await probeVideo(url);
     const clip = useProject.getState().clips.find((c) => c.id === clipId);
     if (!clip) {
       URL.revokeObjectURL(url);
@@ -153,7 +165,8 @@ export async function importWithPicker() {
 
 /** Locate file for one clip through the File System Access picker; the new link is remembered under the same clip id. */
 export async function relinkWithPicker(clipId: string) {
-  const [p] = await pickWithHandles(false);
+  const audio = isAudioSource(useProject.getState().clips.find((c) => c.id === clipId) ?? {});
+  const [p] = await pickWithHandles(false, audio ? AUDIO_TYPES : undefined);
   if (p) await relinkClip(clipId, p.file, { handle: p.handle });
 }
 
@@ -181,6 +194,78 @@ export async function locateFiles(picked: { file: File; handle?: FileSystemFileH
 
 /** Locate files through the File System Access picker (new links are remembered for their clips). */
 export async function locateFilesWithPicker() {
-  const picked = await pickWithHandles(true);
+  const picked = await pickWithHandles(true, MEDIA_TYPES);
   if (picked.length) await locateFiles(picked);
+}
+
+/**
+ * Import Audio (.mp3 / .wav): each file becomes an audio source (not a story scene, not on V1) and its sound is placed
+ * at the playhead as a free audio clip on the first lane where it fits. A file matching an offline clip re-links it.
+ */
+export async function importAudioFiles(input: FileList | File[], opts: { handles?: Handles; start?: number } = {}) {
+  const files = Array.from(input);
+  const supported = files.filter(isAudioFile);
+  const skipped = files.length - supported.length;
+  const start = Math.max(0, opts.start ?? usePlayer.getState().currentTime);
+  let imported = 0;
+  let relinked = 0;
+  let failed = 0;
+  let lastId: string | null = null;
+
+  for (const file of supported) {
+    const { clips } = useProject.getState();
+    const { urls } = useMedia.getState();
+    const offline = clips.find((c) => !urls[c.id] && c.fileName === file.name && c.fileSize === file.size);
+    if (offline) {
+      if (await relinkClip(offline.id, file, { quiet: true, handle: opts.handles?.get(file) })) relinked++;
+      else failed++;
+      continue;
+    }
+    const url = URL.createObjectURL(file);
+    try {
+      const { duration } = await probeAudio(url);
+      const clip: Clip = {
+        id: crypto.randomUUID(),
+        kind: 'audio',
+        name: stripExtension(file.name),
+        fileName: file.name,
+        fileSize: file.size,
+        mimeType: file.type || (/\.wav$/i.test(file.name) ? 'audio/wav' : 'audio/mpeg'),
+        duration,
+        width: 0,
+        height: 0,
+        thumbnail: '',
+        waveform: null,
+        waveformStatus: 'pending',
+        choices: [],
+        position: null,
+      };
+      useMedia.getState().setUrl(clip.id, url);
+      useProject.getState().addClip(clip);
+      lastId = useProject.getState().addAudioClip(clip.id, start) || lastId;
+      const handle = opts.handles?.get(file);
+      if (handle) void rememberHandle(clip.id, handle, file);
+      else maybeKeep(clip.id, file);
+      imported++;
+      void analyzeAudio(clip.id, file);
+    } catch (error) {
+      console.warn(`Interactive Studio: failed to import ${file.name}`, error);
+      URL.revokeObjectURL(url);
+      failed++;
+    }
+  }
+
+  if (lastId) useMedia.getState().selectAudio(lastId);
+  const parts: string[] = [];
+  if (relinked) parts.push(`Located ${plural(relinked, 'audio file')}.`);
+  if (failed) parts.push(`${plural(failed, 'file')} couldn't be read.`);
+  if (skipped) parts.push(`Skipped ${plural(skipped, 'file')} — only .mp3 and .wav are supported.`);
+  if (parts.length) useMedia.getState().showNotice(parts.join(' '), failed || skipped ? 'warning' : 'info');
+  return { imported, relinked, failed, skipped };
+}
+
+/** Import Audio through the File System Access picker (the original files are remembered, no copy). */
+export async function importAudioWithPicker() {
+  const picked = await pickWithHandles(true, AUDIO_TYPES);
+  if (picked.length) await importAudioFiles(picked.map((p) => p.file), { handles: new Map(picked.map((p) => [p.file, p.handle])) });
 }

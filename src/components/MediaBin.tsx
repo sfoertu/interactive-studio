@@ -7,7 +7,7 @@ import { formatTime } from '../lib/time';
 import { useMedia } from '../store/media';
 import { focusClip } from '../store/player';
 import { CLIP_DRAG_TYPE } from './editor/Timeline';
-import { useProject, type Clip } from '../store/project';
+import { clipTag, isAudioSource, useProject, type Clip } from '../store/project';
 import { StartBadge } from './ui';
 import { StorageFailBadge } from './SettingsDialog';
 import { removeStored, useKeep } from '../store/keep';
@@ -191,6 +191,7 @@ function ClipItem({
   onTimeline: boolean;
 }) {
   const removeClip = useProject((s) => s.removeClip);
+  const tag = useProject((s) => clipTag(clip, s.clips));
   const removeUrl = useMedia((s) => s.removeUrl);
   const relinkRef = useRef<HTMLInputElement>(null);
   const notSaved = useKeep((s) => s.entries[clip.id]?.status === 'failed');
@@ -219,6 +220,10 @@ function ClipItem({
       />
       <div className="pointer-events-none relative aspect-video w-[92px] shrink-0 overflow-hidden rounded-md bg-black">
         <img src={clip.thumbnail || undefined} alt="" className={`size-full object-cover ${offline ? 'opacity-40 grayscale' : ''}`} />
+        {/* The clip's permanent #ID, the same one the timeline, monitor, branch panel and Story Tree show. */}
+        <span data-testid="media-clip-id" className="absolute left-1 top-1 rounded bg-black/75 px-1 py-px text-[10px] font-semibold leading-4 tabular-nums text-fg ring-1 ring-white/15">
+          {tag}
+        </span>
       </div>
       <div className="pointer-events-none flex min-w-0 flex-1 flex-col justify-center gap-0.5 pr-5">
         <p className="truncate text-[13px] font-medium text-fg" title={clip.fileName}>
@@ -303,6 +308,7 @@ function ClipItem({
 
 export function MediaBin() {
   const clips = useProject((s) => s.clips);
+  const videoClips = clips.filter((c) => !isAudioSource(c));
   const activeClipId = useProject((s) => s.activeClipId);
   const startClipId = useProject((s) => s.startClipId);
   const urls = useMedia((s) => s.urls);
@@ -335,9 +341,9 @@ export function MediaBin() {
   );
 
   return (
-    <aside className="flex w-[260px] shrink-0 flex-col border-r border-line bg-panel">
+    <aside data-testid="media-panel" className="flex w-[232px] shrink-0 flex-col border-r border-line bg-panel">
       <div role="tablist" aria-label="Library" className="flex h-12 shrink-0 items-center gap-5 border-b border-line px-4">
-        {tab('media', Film, 'Media', clips.length)}
+        {tab('media', Film, 'Media', videoClips.length)}
         {tab('effects', WandSparkles, 'Effects')}
       </div>
       {panel === 'effects' ? (
@@ -350,7 +356,7 @@ export function MediaBin() {
         {accessCount > 0 && <AccessBanner count={accessCount} />}
         {offlineCount > 0 && <RelinkBanner count={offlineCount} />}
         <div className="flex flex-col gap-1">
-          {clips.map((clip) => (
+          {videoClips.map((clip) => (
             <ClipItem
               key={clip.id}
               clip={clip}

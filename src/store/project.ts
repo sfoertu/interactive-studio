@@ -3,6 +3,8 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import { CURRENT_SCHEMA, LEGACY_KEY } from '../lib/projectFormat';
 import { projectStorage } from '../lib/projectStorage';
 import { clamp } from '../lib/time';
+import { clampKeys, normalizeColorKeys, splitKeys, type ColorKey } from '../lib/colorKeys';
+import { A1_LANE, audioEnd, audioLength, clampFade, clampGain, compactLanes, laneCount, MIN_AUDIO, routeLane, type Span } from '../lib/audio';
 import { DEFAULT_DESIGN, editRuns, isStamp, normalizeDesign, normalizeRuns, PRESET_DESIGNS, runsText, type ChoiceDesign, type RichRun, type StampName } from '../lib/choiceDesign';
 
 /** Shortest a timeline copy can be trimmed to (source seconds); also the split guard at a copy's edges. */
@@ -85,7 +87,20 @@ export interface Clip {
   position: { x: number; y: number } | null;
   /** This scene's own choice design; absent = the project default. */
   choiceDesign?: ChoiceDesign;
+  /**
+   * Fixed clip number shown as #01, #02… (optional, persist stays v10): given on import as the next free number and
+   * never changed, so removing a clip does not renumber the others. Older projects get them in Media order on load.
+   */
+  serial?: number;
+  /**
+   * 'audio' = an imported audio file (MP3 / WAV): a sound source for the audio lanes only — never on V1, in the Media
+   * grid or in the story. Optional (persist stays v10); missing = a video clip.
+   */
+  kind?: 'video' | 'audio';
 }
+
+/** True for an imported audio file (a sound source, not a scene). */
+export const isAudioSource = (c: Pick<Clip, 'kind'>) => c.kind === 'audio';
 
 /** whipPan and lightStreaks are shader transitions (K-5, lib/transitionsGl.ts) with CSS fallbacks. */
 export type TransitionKind = 'crossfade' | 'dip' | 'slide' | 'wipe' | 'zoom' | 'whipPan' | 'lightStreaks';
@@ -242,9 +257,41 @@ export interface SequenceItem {
   fadeOut: number;
   /** Colour correction (brightness / contrast / saturation). */
   effects: Effects;
+  /**
+   * Keyframed colour (optional, persist stays v10; lib/colorKeys.ts): with keys, the colour is interpolated between
+   * them (times in timeline seconds from the copy's start) and `effects` is not used.
+   */
+  colorKeys?: ColorKey[];
   /** Animated effects (zoom, shake, blur, glitch, flash, grain). */
   fx: ClipEffect[];
 }
+
+/**
+ * A free audio clip on the audio lanes under A1 (A2 = lane 0, A3 = lane 1…): the sound of a Media clip placed at its
+ * own time, independent of V1. Clips play at once when they overlap; two on one lane crossfade (lib/audio.ts).
+ * Optional in stored projects (`audioClips`, persist stays v10; missing = none).
+ */
+export interface AudioClip {
+  id: string;
+  clipId: string;
+  /** Project time where the clip starts (seconds). */
+  start: number;
+  /** Source In / Out (seconds); the clip lasts Out − In on the timeline (always 1×). */
+  inPoint: number;
+  outPoint: number;
+  /** 0 = A2, 1 = A3… */
+  lane: number;
+  /** Gain 0–2 (0 % – 200 %). */
+  volume: number;
+  muted: boolean;
+  /** Fade lengths in seconds. */
+  fadeIn: number;
+  fadeOut: number;
+  /** The V1 copy (item id) whose sound this clip was detached from (optional; Restore audio finds it by this). */
+  detachedFrom?: string;
+}
+
+export type AudioClipPatch = Partial<Omit<AudioClip, 'id' | 'clipId'>>;
 
 export type ItemSettings = Partial<Pick<SequenceItem, 'speed' | 'volume' | 'muted' | 'fadeIn' | 'fadeOut' | 'effects'>>;
 
@@ -259,6 +306,8 @@ interface ProjectData {
   clips: Clip[];
   sequence: SequenceItem[];
   overlays: Overlay[];
+  /** Free audio clips on lanes A2, A3… (optional when stored; always an array in the store). */
+  audioClips: AudioClip[];
   selectedItemId: string | null;
   selectedOverlayId: string | null;
   startClipId: string | null;
@@ -268,6 +317,11 @@ interface ProjectData {
   timelineZoom: number;
   /** Project default look of choice buttons (scenes may override it). */
   choiceDesign: ChoiceDesign;
+  /**
+   * Highest clip number ever given in this project (optional, persist stays v10): a new clip always gets a higher one,
+   * so a removed clip's #ID is never reused. Missing = the highest serial of the current clips.
+   */
+  lastSerial?: number;
 }
 
 interface ProjectActions {
@@ -321,7 +375,25 @@ interface ProjectActions {
   /** Adds an animated effect to one timeline copy (clamped to the copy). Returns its id. */
   addFx: (itemId: string, fx: Omit<ClipEffect, 'id'>) => string;
   updateFx: (itemId: string, fxId: string, patch: Partial<Omit<ClipEffect, 'id' | 'kind'>>) => void;
+  /** Replaces a copy's colour keys (cleaned and clamped to its length); empty / undefined removes them. */
+  setColorKeys: (itemId: string, keys: ColorKey[] | undefined) => void;
   removeFx: (itemId: string, fxId: string) => void;
+  /** Places a Media clip's sound at `start` on a free audio lane (routed down when it does not fit). Returns its id. */
+  addAudioClip: (clipId: string, start: number, lane?: number) => string;
+  /** Changes an audio clip; values are clamped (start ≥ 0, trim inside the source, gain 0–2, fades inside the clip). */
+  updateAudioClip: (id: string, patch: AudioClipPatch) => void;
+  removeAudioClip: (id: string) => void;
+  /** Cuts an audio clip at project time `t` into two. Returns the new part's id, or null. */
+  splitAudioClip: (id: string, t: number) => string | null;
+  /** Removes empty lanes between used ones. */
+  compactAudioLanes: () => void;
+  /**
+   * Detach: the sound of a 1× timeline copy becomes a free audio clip at the same time (same trim, volume and fades,
+   * first lane that fits) and the copy is muted. One undo step. Returns the audio clip's id, or null.
+   */
+  detachItemAudio: (itemId: string) => string | null;
+  /** Unmutes a copy whose sound was detached and (by default) removes its detached audio clips — one undo step. */
+  restoreItemAudio: (itemId: string, removeCopies?: boolean) => void;
 }
 
 export type ProjectState = ProjectData & ProjectActions;
@@ -333,6 +405,7 @@ const initialData: ProjectData = {
   clips: [],
   sequence: [],
   overlays: [],
+  audioClips: [],
   selectedItemId: null,
   selectedOverlayId: null,
   startClipId: null,
@@ -371,6 +444,15 @@ const newItem = (clip: Pick<Clip, 'id' | 'duration'>): SequenceItem => ({
   effects: { ...NEUTRAL_EFFECTS },
   fx: [],
 });
+
+/** Load-time cleanup of a copy's optional colour keys (dropped when none are valid). */
+function cleanItemKeys(item: SequenceItem): SequenceItem {
+  if (item.colorKeys === undefined) return item;
+  const colorKeys = normalizeColorKeys(item.colorKeys, itemLength(item));
+  if (colorKeys) return { ...item, colorKeys };
+  const { colorKeys: _drop, ...rest } = item;
+  return rest;
+}
 
 /** Keeps every effect inside its copy: start ≥ 0, at least MIN_FX long, ending by the copy's end. */
 function clampFx(list: ClipEffect[], len: number): ClipEffect[] {
@@ -416,9 +498,10 @@ export function normalizeTransitions(sequence: SequenceItem[]): SequenceItem[] {
     const fadeIn = Math.min(item.fadeIn, floorTenth(len));
     const fadeOut = Math.min(item.fadeOut, floorTenth(len - fadeIn));
     const fx = clampFx(item.fx ?? [], len);
-    if (tr === (item.transition ?? null) && fadeIn === item.fadeIn && fadeOut === item.fadeOut && fx === item.fx) return item;
+    const colorKeys = item.colorKeys && item.colorKeys.some((k) => k.t > len + 1e-6) ? clampKeys(item.colorKeys, len) : item.colorKeys;
+    if (tr === (item.transition ?? null) && fadeIn === item.fadeIn && fadeOut === item.fadeOut && fx === item.fx && colorKeys === item.colorKeys) return item;
     changed = true;
-    return { ...item, transition: tr, fadeIn, fadeOut, fx };
+    return colorKeys ? { ...item, transition: tr, fadeIn, fadeOut, fx, colorKeys } : { ...item, transition: tr, fadeIn, fadeOut, fx };
   });
   return changed ? next : sequence;
 }
@@ -427,14 +510,66 @@ const mapClip = (clips: Clip[], id: string, fn: (clip: Clip) => Clip) =>
   clips.map((clip) => (clip.id === id ? fn(clip) : clip));
 
 /** A blank project (new project, and the state before a project is loaded). */
-export const blankProjectData = (): ProjectData => ({ ...initialData, clips: [], sequence: [], overlays: [] });
+export const blankProjectData = (): ProjectData => ({ ...initialData, clips: [], sequence: [], overlays: [], audioClips: [], lastSerial: undefined });
+
+/** Clamps one audio clip to its source and the gain / fade limits (same object when already valid). */
+export function fitAudioClip(a: AudioClip, sourceDuration: number): AudioClip {
+  const dur = Math.max(MIN_AUDIO, sourceDuration || 0);
+  const outPoint = clamp(Number.isFinite(a.outPoint) ? a.outPoint : dur, MIN_AUDIO, dur);
+  const inPoint = clamp(Number.isFinite(a.inPoint) ? a.inPoint : 0, 0, outPoint - MIN_AUDIO);
+  const start = Math.max(0, Number.isFinite(a.start) ? a.start : 0);
+  const lane = Number.isInteger(a.lane) && a.lane >= A1_LANE ? a.lane : 0;
+  const volume = clampGain(a.volume);
+  const muted = a.muted === true;
+  const len = outPoint - inPoint;
+  const fadeIn = clampFade(a.fadeIn, len, 0);
+  const fadeOut = clampFade(a.fadeOut, len, fadeIn);
+  if (
+    outPoint === a.outPoint && inPoint === a.inPoint && start === a.start && lane === a.lane && volume === a.volume &&
+    muted === a.muted && fadeIn === a.fadeIn && fadeOut === a.fadeOut
+  )
+    return a;
+  return { ...a, start, inPoint, outPoint, lane, volume, muted, fadeIn, fadeOut };
+}
+
+/**
+ * Audio clips as loaded: drops entries without an id or whose Media clip is gone, clamps the rest and closes empty
+ * lanes. Returns the same array when nothing changes.
+ */
+export function normalizeAudioClips(list: unknown, clips: readonly Clip[]): AudioClip[] {
+  if (!Array.isArray(list)) return [];
+  const byId = new Map(clips.map((c) => [c.id, c]));
+  let changed = false;
+  const out: AudioClip[] = [];
+  for (const raw of list as AudioClip[]) {
+    const clip = raw && typeof raw.id === 'string' ? byId.get(raw.clipId) : undefined;
+    if (!clip) {
+      changed = true;
+      continue;
+    }
+    let fit = fitAudioClip(raw, clip.duration);
+    if (fit.detachedFrom !== undefined && typeof fit.detachedFrom !== 'string') {
+      const { detachedFrom: _drop, ...rest } = fit;
+      void _drop;
+      fit = rest;
+    }
+    if (fit !== raw) changed = true;
+    out.push(fit);
+  }
+  const compact = compactLanes(out);
+  return changed || compact !== out ? compact : (list as AudioClip[]);
+}
 
 /** The fields that are saved (metadata + settings only; object URLs live in the unpersisted media store). */
-export const partializeProject = (s: ProjectData): ProjectData => ({
+/** What is stored: `audioClips` only when there are any (older builds never see an empty list). */
+export type StoredProject = Omit<ProjectData, 'audioClips'> & { audioClips?: AudioClip[] };
+
+export const partializeProject = (s: ProjectData): StoredProject => ({
   title: s.title,
   clips: s.clips,
   sequence: s.sequence,
   overlays: s.overlays,
+  ...(s.audioClips.length > 0 && { audioClips: s.audioClips }),
   selectedItemId: s.selectedItemId,
   selectedOverlayId: s.selectedOverlayId,
   startClipId: s.startClipId,
@@ -443,11 +578,60 @@ export const partializeProject = (s: ProjectData): ProjectData => ({
   tab: s.tab,
   timelineZoom: s.timelineZoom,
   choiceDesign: s.choiceDesign,
+  ...(s.lastSerial !== undefined && { lastSerial: s.lastSerial }),
 });
+
+/** Each copy's project-time span (the timeline layout's maths: a transition overlaps the previous copy). */
+export function itemSpans(sequence: readonly SequenceItem[]): (Span & { id: string })[] {
+  const out: (Span & { id: string })[] = [];
+  let end = 0;
+  sequence.forEach((it, k) => {
+    const prev = sequence[k - 1];
+    const overlap = prev && it.transition?.fromItemId === prev.id ? it.transition.duration : 0;
+    const start = end - overlap;
+    end = start + itemLength(it);
+    out.push({ id: it.id, start, end });
+  });
+  return out;
+}
+
+/** True when a copy's sound has been detached (a free audio clip remembers it): A1 then shows that clip instead. */
+export const isDetached = (audioClips: readonly AudioClip[], itemId: string) => audioClips.some((a) => a.detachedFrom === itemId);
+
+/**
+ * Where A1 is taken by sound still linked to its copy (every copy whose sound is not detached, muted ones included):
+ * a free clip may sit on A1 only outside these spans.
+ */
+export function a1Blocked(sequence: readonly SequenceItem[], audioClips: readonly AudioClip[], except?: string): (Span & { id: string })[] {
+  return itemSpans(sequence).filter((sp) => sp.id !== except && !isDetached(audioClips, sp.id));
+}
+
+/**
+ * Keeps A1 clean after any edit: a free clip on A1 that now overlaps linked sound (the copies moved, a detached clip was
+ * deleted and its copy's linked sound came back…) moves to the first lane under A1 that fits. Runs inside the same
+ * state update, so it is part of the same undo step.
+ */
+function settleA1(s: ProjectState, patch: Partial<ProjectState>): Partial<ProjectState> {
+  const sequence = patch.sequence ?? s.sequence;
+  const list = patch.audioClips ?? s.audioClips;
+  if ((patch.sequence === undefined && patch.audioClips === undefined) || !list.some((a) => a.lane === A1_LANE)) return patch;
+  const blocked = a1Blocked(sequence, list);
+  let next = list;
+  for (const a of list) {
+    if (a.lane !== A1_LANE || !blocked.some((b) => b.start < audioEnd(a) - 1e-6 && b.end > a.start + 1e-6)) continue;
+    const others = next.filter((o) => o.id !== a.id);
+    next = next.map((o) => (o.id === a.id ? { ...o, lane: routeLane(others, o, 0) } : o));
+  }
+  return next === list ? patch : { ...patch, audioClips: next };
+}
 
 export const useProject = create<ProjectState>()(
   persist(
-    (set) => ({
+    (rawSet) => {
+      // Every update passes through settleA1 (A1 never shows a free clip over linked sound).
+      const set = ((partial: Partial<ProjectState> | ((s: ProjectState) => Partial<ProjectState>)) =>
+        rawSet((s) => settleA1(s, typeof partial === 'function' ? partial(s) : partial))) as typeof rawSet;
+      return {
       ...initialData,
 
       setTitle: (title) => set({ title: title.trim() || DEFAULT_TITLE }),
@@ -456,12 +640,16 @@ export const useProject = create<ProjectState>()(
       setTimelineZoom: (zoom) => set({ timelineZoom: clamp(zoom, 1, MAX_ZOOM) }),
 
       addClip: (clip) =>
-        set((s) => ({
-          clips: [...s.clips, clip],
-          // New clips go to the end of the timeline, back to back.
-          sequence: [...s.sequence, newItem(clip)],
-          activeClipId: s.activeClipId ?? clip.id,
-        })),
+        set((s) => {
+          const clips = assignSerials([...s.clips, clip], s.lastSerial);
+          return {
+            clips,
+            lastSerial: highestSerial(clips, s.lastSerial),
+            // New clips go to the end of the timeline, back to back (audio files stay off V1).
+            sequence: isAudioSource(clip) ? s.sequence : [...s.sequence, newItem(clip)],
+            activeClipId: isAudioSource(clip) ? s.activeClipId : (s.activeClipId ?? clip.id),
+          };
+        }),
 
       removeClip: (id) =>
         set((s) => {
@@ -470,9 +658,11 @@ export const useProject = create<ProjectState>()(
             .filter((c) => c.id !== id)
             .map((c) => (c.choices.some((ch) => ch.targetClipId === id) ? { ...c, choices: c.choices.filter((ch) => ch.targetClipId !== id) } : c));
           const sequence = normalizeTransitions(s.sequence.filter((item) => item.clipId !== id));
+          const audioClips = s.audioClips.some((a) => a.clipId === id) ? compactLanes(s.audioClips.filter((a) => a.clipId !== id)) : s.audioClips;
           return {
             clips,
             sequence,
+            audioClips,
             selectedItemId: sequence.some((i) => i.id === s.selectedItemId) ? s.selectedItemId : null,
             startClipId: s.startClipId === id ? null : s.startClipId,
             activeClipId: s.activeClipId === id ? (clips[0]?.id ?? null) : s.activeClipId,
@@ -522,6 +712,7 @@ export const useProject = create<ProjectState>()(
                 item.clipId === clipId ? applyTrim(item, clip.duration, { outPoint: item.outPoint }) : item,
               ),
             ),
+            audioClips: s.audioClips.map((a) => (a.clipId === clipId ? fitAudioClip(a, clip.duration) : a)),
           };
         }),
 
@@ -531,6 +722,8 @@ export const useProject = create<ProjectState>()(
         // A scene never links to itself, nor twice to the same clip: such a link is not created at all.
         targetClipId === clipId ? undefined : set((s) => ({
           clips: mapClip(s.clips, clipId, (c) =>
+            isAudioSource(c) ||
+            s.clips.some((t) => t.id === targetClipId && isAudioSource(t)) ||
             c.choices.length >= MAX_CHOICES || (targetClipId !== null && c.choices.some((ch) => ch.targetClipId === targetClipId))
               ? c
               : {
@@ -626,7 +819,7 @@ export const useProject = create<ProjectState>()(
 
       insertItem: (clipId, index) => {
         const clip = useProject.getState().clips.find((c) => c.id === clipId);
-        if (!clip) return '';
+        if (!clip || isAudioSource(clip)) return '';
         // Every placement is a new item with its own id and a full-length trim.
         const item = newItem(clip);
         set((s) => {
@@ -669,7 +862,7 @@ export const useProject = create<ProjectState>()(
               if (item.id !== itemId) return item;
               const next = { ...item, ...patch };
               if (patch.speed !== undefined) next.speed = snapSpeed(patch.speed);
-              if (patch.volume !== undefined) next.volume = clamp(patch.volume, 0, 1);
+              if (patch.volume !== undefined) next.volume = clampGain(patch.volume);
               const len = itemLength(next);
               if (patch.fadeIn !== undefined) next.fadeIn = clamp(Math.round(patch.fadeIn * 10) / 10, 0, floorTenth(len - next.fadeOut));
               if (patch.fadeOut !== undefined) next.fadeOut = clamp(Math.round(patch.fadeOut * 10) / 10, 0, floorTenth(len - next.fadeIn));
@@ -723,14 +916,18 @@ export const useProject = create<ProjectState>()(
         // Effects go to the part they fall in; one spanning the cut is split into both parts.
         const at = t - start;
         const fx = item.fx ?? [];
+        // Colour keys too: each part keeps its own, plus one at the cut holding the colour there.
+        const [keysA, keysB] = splitKeys(item.colorKeys, at, itemLength(item));
         const first: SequenceItem = {
           ...item,
+          ...(keysA ? { colorKeys: keysA } : {}),
           outPoint: cut,
           fadeOut: 0,
           fx: fx.filter((e) => e.start < at - 1e-6).map((e) => ({ ...e, duration: Math.min(e.duration, at - e.start) })),
         };
         const second: SequenceItem = {
           ...item,
+          ...(keysB ? { colorKeys: keysB } : {}),
           id: crypto.randomUUID(),
           inPoint: cut,
           transition: null,
@@ -780,6 +977,18 @@ export const useProject = create<ProjectState>()(
         return id;
       },
 
+      setColorKeys: (itemId, keys) =>
+        set((s) => ({
+          sequence: s.sequence.map((item) => {
+            if (item.id !== itemId) return item;
+            const clean = keys && keys.length ? clampKeys(keys, itemLength(item)) : undefined;
+            if (clean) return { ...item, colorKeys: clean };
+            if (!item.colorKeys) return item;
+            const { colorKeys: _drop, ...rest } = item;
+            return rest;
+          }),
+        })),
+
       updateFx: (itemId, fxId, patch) =>
         set((s) => ({
           sequence: normalizeTransitions(
@@ -808,9 +1017,94 @@ export const useProject = create<ProjectState>()(
           sequence: s.sequence.map((item) => (item.id === itemId ? { ...item, fx: item.fx.filter((e) => e.id !== fxId) } : item)),
         })),
 
+      addAudioClip: (clipId, start, lane = 0) => {
+        const clip = useProject.getState().clips.find((c) => c.id === clipId);
+        if (!clip) return '';
+        const id = crypto.randomUUID();
+        set((s) => {
+          const cand = fitAudioClip(
+            { id, clipId, start, inPoint: 0, outPoint: clip.duration, lane: 0, volume: 1, muted: false, fadeIn: 0, fadeOut: 0 },
+            clip.duration,
+          );
+          // At most one new lane under the lanes in use.
+          const wanted = Math.min(lane, laneCount(s.audioClips));
+          return { audioClips: [...s.audioClips, { ...cand, lane: routeLane(s.audioClips, cand, wanted) }] };
+        });
+        return id;
+      },
+
+      updateAudioClip: (id, patch) =>
+        set((s) => {
+          const a = s.audioClips.find((x) => x.id === id);
+          const clip = a && s.clips.find((c) => c.id === a.clipId);
+          if (!a || !clip) return {};
+          // A fade edit gives way to the other fade (it never shortens it).
+          const len = audioLength(fitAudioClip({ ...a, ...patch, fadeIn: 0, fadeOut: 0 }, clip.duration));
+          const p = { ...patch };
+          if (p.fadeIn !== undefined && p.fadeOut === undefined) p.fadeIn = clampFade(p.fadeIn, len, a.fadeOut);
+          const next = fitAudioClip({ ...a, ...p }, clip.duration);
+          if (next === a) return {};
+          return { audioClips: s.audioClips.map((x) => (x.id === id ? next : x)) };
+        }),
+
+      removeAudioClip: (id) =>
+        set((s) => (s.audioClips.some((a) => a.id === id) ? { audioClips: compactLanes(s.audioClips.filter((a) => a.id !== id)) } : {})),
+
+      splitAudioClip: (id, t) => {
+        const s = useProject.getState();
+        const a = s.audioClips.find((x) => x.id === id);
+        if (!a) return null;
+        const cut = Math.round((a.inPoint + (t - a.start)) * 1000) / 1000;
+        if (t <= a.start || t >= audioEnd(a) || cut - a.inPoint < MIN_AUDIO || a.outPoint - cut < MIN_AUDIO) return null;
+        const first: AudioClip = { ...a, outPoint: cut, fadeOut: 0 };
+        first.fadeIn = clampFade(a.fadeIn, audioLength(first), 0);
+        const second: AudioClip = { ...a, id: crypto.randomUUID(), start: a.start + (cut - a.inPoint), inPoint: cut, fadeIn: 0 };
+        second.fadeOut = clampFade(a.fadeOut, audioLength(second), 0);
+        set({ audioClips: s.audioClips.flatMap((x) => (x.id === id ? [first, second] : [x])) });
+        return second.id;
+      },
+
+      detachItemAudio: (itemId) => {
+        const s = useProject.getState();
+        const index = s.sequence.findIndex((i) => i.id === itemId);
+        const item = s.sequence[index];
+        const clip = item && s.clips.find((c) => c.id === item.clipId);
+        // Never locked: a copy already detached (muted) can be detached again; only 1× copies (the lane is always 1×).
+        if (!item || !clip || item.speed !== 1) return null;
+        const start = itemSpans(s.sequence)[index].start;
+        const id = crypto.randomUUID();
+        const cand = fitAudioClip(
+          { id, clipId: clip.id, start, inPoint: item.inPoint, outPoint: item.outPoint, lane: 0, volume: item.volume, muted: false, fadeIn: item.fadeIn, fadeOut: item.fadeOut, detachedFrom: item.id },
+          clip.duration,
+        );
+        // In place on A1 (the copy's linked sound there gives way to it); only where that would overlap sound still
+        // linked to a neighbour (a transition) or another clip on A1 does it go to a lane under A1.
+        set({
+          audioClips: [...s.audioClips, { ...cand, lane: routeLane(s.audioClips, cand, A1_LANE, a1Blocked(s.sequence, s.audioClips, item.id)) }],
+          sequence: s.sequence.map((i) => (i.id === itemId ? { ...i, muted: true } : i)),
+        });
+        return id;
+      },
+
+      restoreItemAudio: (itemId, removeCopies = true) =>
+        set((s) => {
+          const audioClips = removeCopies ? s.audioClips.filter((a) => a.detachedFrom !== itemId) : s.audioClips;
+          return {
+            sequence: s.sequence.map((i) => (i.id === itemId ? { ...i, muted: false } : i)),
+            ...(audioClips.length !== s.audioClips.length ? { audioClips: compactLanes(audioClips) } : {}),
+          };
+        }),
+
+      compactAudioLanes: () =>
+        set((s) => {
+          const audioClips = compactLanes(s.audioClips);
+          return audioClips === s.audioClips ? {} : { audioClips };
+        }),
+
       selectOverlay: (selectedOverlayId) =>
         set(selectedOverlayId ? { selectedOverlayId, selectedItemId: null } : { selectedOverlayId: null }),
-    }),
+      };
+    },
     {
       name: LEGACY_KEY,
       version: CURRENT_SCHEMA,
@@ -821,7 +1115,18 @@ export const useProject = create<ProjectState>()(
       merge: (persisted, current) => {
         const data = persisted as Partial<ProjectData>;
         // The Story Flow tab is retired: a project saved on it opens in the Editor.
-        return { ...current, ...data, tab: 'editor', clips: data.clips ? pruneLinks(data.clips) : current.clips };
+        const clips = data.clips ? assignSerials(pruneLinks(data.clips), data.lastSerial) : current.clips;
+        return {
+          ...current,
+          ...data,
+          tab: 'editor',
+          clips,
+          // Optional colour keys are cleaned (sorted, clamped to each copy, malformed ones dropped).
+          ...(Array.isArray(data.sequence) ? { sequence: data.sequence.map(cleanItemKeys) } : {}),
+          // Optional field: projects saved without free audio clips (or by older builds) have none.
+          audioClips: normalizeAudioClips(data.audioClips ?? [], clips),
+          lastSerial: data.clips ? highestSerial(clips, data.lastSerial) : current.lastSerial,
+        };
       },
       migrate: (persisted, version) => {
         // The storage never hands over a newer project; this guards any other path.
@@ -898,7 +1203,7 @@ export const useProject = create<ProjectState>()(
       },
       storage: createJSONStorage(() => projectStorage),
       // Metadata + settings only. Object URLs live in the (unpersisted) media store.
-      partialize: (s): ProjectData => partializeProject(s),
+      partialize: (s): StoredProject => partializeProject(s),
     },
   ),
 );
@@ -923,6 +1228,39 @@ export function pruneLinks(clips: Clip[]): Clip[] {
     return { ...clip, choices: list.filter((ch) => ok(clip, ch)) };
   });
   return changed ? next : clips;
+}
+
+const validSerial = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0;
+
+/** The highest clip number in use or ever given (`floor` = the project's `lastSerial`). */
+export const highestSerial = (clips: readonly Clip[], floor = 0): number =>
+  clips.reduce((m, c) => (validSerial(c.serial) ? Math.max(m, c.serial) : m), validSerial(floor) ? floor : 0);
+
+/**
+ * Gives every clip without a valid, unique fixed number (`serial`) the next one above all numbers in use and `floor`
+ * (the highest ever given), in list order; a repeated number keeps its first holder. Returns the same array (and
+ * clip objects) when every clip already has its own number.
+ */
+export function assignSerials(clips: Clip[], floor = 0): Clip[] {
+  const seen = new Set<number>();
+  let next = highestSerial(clips, floor);
+  let changed = false;
+  const out = clips.map((c) => {
+    if (validSerial(c.serial) && !seen.has(c.serial)) {
+      seen.add(c.serial);
+      return c;
+    }
+    changed = true;
+    seen.add(++next);
+    return { ...c, serial: next };
+  });
+  return changed ? out : clips;
+}
+
+/** A clip's fixed number as shown, "#01", "#12" (falls back to its Media position for a clip without one). */
+export function clipTag(clip: Clip, clips: readonly Clip[]): string {
+  const n = clip.serial ?? clips.indexOf(clip) + 1;
+  return `#${String(n).padStart(2, '0')}`;
 }
 
 /** A choice's target when it can be followed: an existing scene other than its own (self-links are ignored). */

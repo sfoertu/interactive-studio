@@ -8,6 +8,7 @@ import { createTransport, player } from '../../store/player';
 import { useProject } from '../../store/project';
 import { OverlayLayer } from '../editor/OverlayLayer';
 import { SequenceVideo } from '../editor/SequenceVideo';
+import { AudioClipsPlayer } from '../editor/AudioClipsPlayer';
 import { glass } from './glass';
 
 /** Where the plain edit starts: the optional Start scene's first placement, else the top of the timeline. */
@@ -91,6 +92,7 @@ export function LinearPreview() {
       <div ref={frameRef} className="absolute inset-0 flex items-center justify-center">
         <div className="relative overflow-hidden bg-black" style={{ width: box.width, height: box.height }}>
           <SequenceVideo transport={transport} />
+          <AudioClipsPlayer transport={transport} />
           <OverlayLayer time={time} width={box.width} height={box.height} />
           <button
             type="button"

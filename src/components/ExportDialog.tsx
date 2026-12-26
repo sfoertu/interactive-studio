@@ -34,6 +34,8 @@ export function ExportDialog() {
   const close = () => useMedia.getState().setExportOpen(false);
   const layout = useTimelineLayout();
   const overlays = useProject((s) => s.overlays);
+  const audioClips = useProject((s) => s.audioClips);
+  const clips = useProject((s) => s.clips);
   const aspect = useProject((s) => s.aspectRatio);
   const title = useProject((s) => s.title);
   const branching = useProject((s) => s.clips.some((c) => playableChoices(c, s.clips).length > 0));
@@ -42,12 +44,16 @@ export function ExportDialog() {
   const abort = useRef<AbortController | null>(null);
   const { width, height } = sizeOf(aspect);
 
-  // Every clip used on the timeline must be online.
+  // Every clip used on the timeline (V1 and the audio lanes) must be online.
   const missing = useMemo(() => {
     const seen = new Map<string, { name: string; fileName: string }>();
     for (const item of layout.items) if (!urls[item.clip.id]) seen.set(item.clip.id, { name: item.clip.name, fileName: item.clip.fileName });
+    for (const a of audioClips) {
+      const clip = clips.find((c) => c.id === a.clipId);
+      if (clip && !urls[clip.id]) seen.set(clip.id, { name: clip.name, fileName: clip.fileName });
+    }
     return [...seen.values()];
-  }, [layout, urls]);
+  }, [layout, urls, audioClips, clips]);
 
   useEffect(() => player.pause(), []);
   // Leaving the dialog cancels a running export and frees the finished file.
@@ -83,6 +89,7 @@ export function ExportDialog() {
       const result = await exportMp4({
         layout,
         overlays,
+        audioClips,
         aspect,
         urls: useMedia.getState().urls,
         signal: ac.signal,

@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { clampGain, fadeCurve, powerIn, powerOut } from './audio';
 import {
   itemLength,
   NEUTRAL_EFFECTS,
@@ -12,6 +13,7 @@ import {
 } from '../store/project';
 import { smoothstep } from './ease';
 import { clamp } from './time';
+import type { ColorKey } from './colorKeys';
 import { glTransitionFallbackStyle } from './transitionsGl';
 
 export interface TimelineItem {
@@ -33,6 +35,8 @@ export interface TimelineItem {
   fadeIn: number;
   fadeOut: number;
   effects: Effects;
+  /** Keyframed colour (times relative to `start`); overrides `effects` when present — see `colorAt`. */
+  colorKeys?: ColorKey[];
   /** Animated effects of this copy (times relative to `start`). */
   fx: ClipEffect[];
   /** Position on the sequence time scale (seconds). */
@@ -154,6 +158,7 @@ export function buildLayout(sequence: SequenceItem[], clips: Clip[]): TimelineLa
       fadeIn: entry.fadeIn ?? 0,
       fadeOut: entry.fadeOut ?? 0,
       effects: entry.effects ?? NEUTRAL_EFFECTS,
+      colorKeys: entry.colorKeys,
       fx: entry.fx ?? [],
       start,
       end: start + length,
@@ -219,6 +224,39 @@ export function itemAt(layout: TimelineLayout, t: number): TimelineItem | null {
 export const localTime = (item: TimelineItem, t: number) =>
   clamp(item.inPoint + (t - item.start) * item.speed, item.inPoint, item.outPoint);
 
+/** Sequence time shown by `item`'s video at source time `videoTime` (the inverse of localTime, inside the item). */
+export const sequenceTimeOf = (item: TimelineItem, videoTime: number) =>
+  item.start + (clamp(videoTime, item.inPoint, item.outPoint) - item.inPoint) / item.speed;
+
+/**
+ * How far the incoming video may be from the outgoing item's end when a transition hands over to it before it is
+ * re-seated (seconds of sequence time). Larger than the in-transition correction (0.15 s of source time) so a video that
+ * stayed in step is never seeked at the handoff.
+ */
+export const HANDOFF_TOLERANCE = 0.2;
+
+/**
+ * The end of a transition: the outgoing item has reached its Out and the incoming one, already playing, becomes the
+ * clock. Works the same for two copies of one video (each copy has its own slot) and for two different videos.
+ * - `seek`: null when the incoming video is within HANDOFF_TOLERANCE (it keeps playing untouched); otherwise the source
+ *   time to re-seat it at, exactly where the outgoing item ended.
+ * - `time`: the playhead after the handoff, never before the outgoing item's end, so the playhead does not step back
+ *   into the transition (which would bring the outgoing picture back for a frame).
+ * - `floor`: the playhead holds at least here until the incoming video's own time passes it (a video a few frames
+ *   behind catches up while it plays, instead of being seeked).
+ */
+export function transitionHandoff(next: TimelineItem, videoTime: number, outEnd: number): { seek: number | null; time: number; floor: number } {
+  const own = sequenceTimeOf(next, videoTime);
+  if (Math.abs(own - outEnd) > HANDOFF_TOLERANCE) return { seek: localTime(next, outEnd), time: outEnd, floor: outEnd };
+  return { seek: null, time: Math.max(own, outEnd), floor: outEnd };
+}
+
+/** The playhead from the current video's own time, held at `floor` until that time reaches it (see transitionHandoff). */
+export const clockTime = (item: TimelineItem, videoTime: number, floor: number | null) => {
+  const t = item.start + Math.max(0, videoTime - item.inPoint) / item.speed;
+  return floor !== null && t < floor ? floor : t;
+};
+
 /**
  * How far past the exact source time a still frame is sampled (seconds). A seek to exactly a frame boundary is
  * ambiguous: source timestamps are rounded to the container's time scale (e.g. 4.666667 s for frame 140 at 30 fps),
@@ -240,12 +278,25 @@ export function effectsFilter(e: Effects): string | undefined {
   return `brightness(${e.brightness}) contrast(${e.contrast}) saturate(${e.saturation})`;
 }
 
-/** Audio fade envelope (0–1) of an item at sequence time `t` from its own Fade In / Fade Out. */
+/** Audio fade envelope (0–1) of an item at sequence time `t` from its own Fade In / Fade Out (smooth S-curves). */
 export function fadeGain(item: Pick<TimelineItem, 'start' | 'end' | 'fadeIn' | 'fadeOut'>, t: number) {
   let g = 1;
-  if (item.fadeIn > 0) g *= clamp((t - item.start) / item.fadeIn, 0, 1);
-  if (item.fadeOut > 0) g *= clamp((item.end - t) / item.fadeOut, 0, 1);
+  if (item.fadeIn > 0) g *= fadeCurve((t - item.start) / item.fadeIn);
+  if (item.fadeOut > 0) g *= fadeCurve((item.end - t) / item.fadeOut);
   return g;
+}
+
+/**
+ * Audio gain of a timeline item (A1) at sequence time t: volume (0–2) × its fades × the equal-power transition mix
+ * (outgoing cos, incoming sin). Used by Editor playback, plain Preview and the export.
+ */
+export function itemGain(layout: TimelineLayout, item: TimelineItem, t: number) {
+  if (item.muted || t < item.start - 1e-6 || t > item.end + 1e-6) return 0;
+  let mix = 1;
+  if (item.overlapIn > 0 && t < item.start + item.overlapIn) mix *= powerIn((t - item.start) / item.overlapIn);
+  const next = layout.items[item.index + 1];
+  if (next && next.overlapIn > 0 && t >= next.start) mix *= powerOut((t - next.start) / next.overlapIn);
+  return clampGain(item.volume) * fadeGain(item, t) * mix;
 }
 
 export interface TransitionSettings {

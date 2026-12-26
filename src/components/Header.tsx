@@ -1,10 +1,33 @@
-import { FolderOpen, Pencil, Play, Settings, Share } from 'lucide-react';
+import { Film, FolderOpen, GitBranch, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Play, Settings, Share } from 'lucide-react';
 import { useState } from 'react';
 import { useMedia } from '../store/media';
 import { useProject } from '../store/project';
 import { player } from '../store/player';
 import { useLibrary } from '../store/library';
+import { storyClips, storyRootId } from '../lib/sceneOrder';
+import { releasePanel } from './editor/LinkedStrip';
 import { Tooltip } from './ui';
+
+/** Header: shows / hides a side panel (Media / Effects on the left, the Inspector on the right) in one click. */
+function PanelToggle({ side }: { side: 'left' | 'right' }) {
+  const open = useMedia((s) => (side === 'left' ? s.mediaPanelOpen : s.inspectorOpen));
+  const name = side === 'left' ? 'Media panel' : 'Inspector';
+  const Icon = side === 'left' ? (open ? PanelLeftClose : PanelLeftOpen) : open ? PanelRightClose : PanelRightOpen;
+  return (
+    <Tooltip label={`${open ? 'Hide' : 'Show'} the ${name}`} align={side === 'left' ? 'start' : 'end'}>
+      <button
+        type="button"
+        data-testid={side === 'left' ? 'toggle-media-panel' : 'toggle-inspector'}
+        aria-pressed={open}
+        aria-label={`${open ? 'Hide' : 'Show'} the ${name}`}
+        onClick={() => (side === 'left' ? useMedia.getState().setMediaPanelOpen(!open) : useMedia.getState().setInspectorOpen(!open))}
+        className={`flex size-8 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.07] hover:text-fg ${open ? 'text-fg-muted' : 'bg-accent/15 text-blue-300'}`}
+      >
+        <Icon className="size-4" strokeWidth={1.75} />
+      </button>
+    </Tooltip>
+  );
+}
 
 function Logo() {
   return (
@@ -52,6 +75,53 @@ function ProjectTitle() {
       <span className="truncate">{title}</span>
       <Pencil className="size-3.5 shrink-0 text-fg-subtle group-hover:text-fg-muted" />
     </button>
+  );
+}
+
+/**
+ * Header: Editor | Story Flow. Editor is the clean editing workspace (no levels); Story Flow opens the branching
+ * workspace beside the monitor (level pills, Back, Story Tree and every level's clips). Drives `media.storyFlowOpen`.
+ */
+function ModeSwitch() {
+  const flow = useMedia((s) => s.storyFlowOpen || s.storyTreeOpen);
+  const hasStory = useProject((s) => storyClips(s.clips).length > 0);
+  const toEditor = () => {
+    const id = useProject.getState().activeClipId;
+    useMedia.getState().setStoryFlowOpen(false);
+    if (id) releasePanel(id);
+  };
+  const toFlow = () => {
+    const p = useProject.getState();
+    // Story Flow follows the selected clip; with none selected it opens on the Start Point (L0).
+    if (!p.activeClipId) {
+      const root = storyRootId(p.clips, p.startClipId, p.sequence[0]?.clipId ?? null);
+      if (root) p.setActiveClip(root);
+    }
+    useMedia.getState().setStoryFlowOpen(true);
+  };
+  const seg = (on: boolean) =>
+    `flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+      on ? 'bg-white/[0.1] text-fg shadow-[0_1px_2px_rgba(0,0,0,0.4)]' : 'text-fg-muted hover:text-fg disabled:hover:text-fg-muted'
+    }`;
+  return (
+    <div role="group" aria-label="Workspace" data-testid="mode-switch" className="flex h-8 items-center gap-0.5 rounded-lg border border-line bg-white/[0.02] p-0.5">
+      <button type="button" data-testid="mode-editor" aria-pressed={!flow} onClick={toEditor} title="Editor: the clean video editing workspace" className={seg(!flow)}>
+        <Film className="size-3.5" strokeWidth={1.75} />
+        Editor
+      </button>
+      <button
+        type="button"
+        data-testid="mode-story-flow"
+        aria-pressed={flow}
+        disabled={!hasStory}
+        onClick={toFlow}
+        title={hasStory ? 'Story Flow: the Start Point (L0), every level, its choices and the Story Tree' : 'Import a clip to build the story'}
+        className={seg(flow)}
+      >
+        <GitBranch className={`size-3.5 ${flow ? 'text-blue-300' : ''}`} strokeWidth={1.75} />
+        Story Flow
+      </button>
+    </div>
   );
 }
 
@@ -109,6 +179,7 @@ export function Header() {
   return (
     <header className="relative flex h-12 shrink-0 items-center border-b border-line bg-panel px-4">
       <div className="flex min-w-0 items-center gap-3">
+        <PanelToggle side="left" />
         <div className="flex items-center gap-2">
           <Logo />
           <span className="text-[14px] font-semibold tracking-tight text-fg">Interactive Studio</span>
@@ -129,8 +200,12 @@ export function Header() {
         <SaveStatus />
       </div>
 
+      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+        <ModeSwitch />
+      </div>
 
       <div className="ml-auto flex items-center gap-2">
+        <PanelToggle side="right" />
         <Tooltip label={previewBlocked ?? startClipId ? 'Play the story from the Start scene' : 'Play the timeline full screen'} align="end">
           <button
             type="button"

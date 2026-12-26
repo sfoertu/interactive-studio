@@ -1,4 +1,9 @@
-import { linkTarget, type Choice, type Clip } from '../store/project';
+import { clipTag, isAudioSource, linkTarget, type Choice, type Clip } from '../store/project';
+
+/** The clips that take part in the story: every video clip (imported audio files never do). */
+export function storyClips(clips: readonly Clip[]): Clip[] {
+  return clips.filter((c) => !isAudioSource(c));
+}
 
 /**
  * The story's reading order: breadth-first from the start scene (each scene's links in their order), then the
@@ -84,7 +89,7 @@ export function flowLinks(clips: readonly Clip[]): FlowLink[] {
 
 /** What a link form's "Link to" menu offers: every other scene, by number, as "N · name". */
 export function linkOptions(clip: Clip, clips: readonly Clip[], numbers: Record<string, number>) {
-  return clips
+  return storyClips(clips)
     .filter((c) => c.id !== clip.id)
     .map((c) => ({ id: c.id, number: numbers[c.id], label: `${numbers[c.id]} · ${c.name}` }))
     .sort((a, b) => a.number - b.number);
@@ -114,6 +119,8 @@ export interface EditorLinkRow {
   name: string;
   /** The link's number in "Leads to" (1, 2, 3…), or null when this clip is not linked yet. */
   number: number | null;
+  /** The clip's fixed number, "#04". */
+  tag: string;
 }
 
 /**
@@ -125,7 +132,124 @@ export function editorLinkRows(clip: Clip | null, clips: readonly Clip[]): Edito
   const links = linkedClips(clip, clips);
   const linked = new Set(links.map((l) => l.target.id));
   return [
-    ...links.map((l) => ({ id: l.target.id, name: l.target.name, number: l.number })),
-    ...clips.filter((c) => c.id !== clip.id && !linked.has(c.id)).map((c) => ({ id: c.id, name: c.name, number: null })),
+    ...links.map((l) => ({ id: l.target.id, name: l.target.name, number: l.number, tag: clipTag(l.target, clips) })),
+    ...storyClips(clips).filter((c) => c.id !== clip.id && !linked.has(c.id)).map((c) => ({ id: c.id, name: c.name, number: null, tag: clipTag(c, clips) })),
   ];
+}
+
+export interface StoryLevels {
+  /** L0: the start scene, else the first timeline clip, else the first clip (null without clips). */
+  rootId: string | null;
+  /** Each reachable clip's level: its shortest link distance from the root (L0 = the root). */
+  level: Record<string, number>;
+  /** The clip each reachable clip is first reached from on a shortest path (null for the root). */
+  parent: Record<string, string | null>;
+  /** The deepest level (0 with only the root; -1 without clips). */
+  maxLevel: number;
+  /** How many clips the root reaches, the root included. */
+  reached: number;
+}
+
+/** The story's root (L0): the start scene, else the clip of the first timeline item, else the first clip. */
+export function storyRootId(clips: readonly Clip[], startClipId: string | null, firstTimelineClipId: string | null): string | null {
+  clips = storyClips(clips);
+  const has = (id: string | null) => !!id && clips.some((c) => c.id === id);
+  if (has(startClipId)) return startClipId;
+  if (has(firstTimelineClipId)) return firstTimelineClipId;
+  return clips[0]?.id ?? null;
+}
+
+/**
+ * Levels by breadth-first search from the root along the links (in choice order). Each clip is visited once, so
+ * cycles (a clip leading back to an earlier one) end the search instead of looping. Unreached clips have no level.
+ */
+export function storyLevels(clips: readonly Clip[], rootId: string | null): StoryLevels {
+  const byId = new Map(storyClips(clips).map((c) => [c.id, c]));
+  const level: Record<string, number> = {};
+  const parent: Record<string, string | null> = {};
+  if (!rootId || !byId.has(rootId)) return { rootId: null, level, parent, maxLevel: -1, reached: 0 };
+  level[rootId] = 0;
+  parent[rootId] = null;
+  const queue = [rootId];
+  let maxLevel = 0;
+  for (let i = 0; i < queue.length; i++) {
+    const clip = byId.get(queue[i])!;
+    for (const choice of clip.choices) {
+      const to = linkTarget(clip, choice, clips);
+      if (!to || to in level || !byId.has(to)) continue;
+      level[to] = level[clip.id] + 1;
+      parent[to] = clip.id;
+      maxLevel = Math.max(maxLevel, level[to]);
+      queue.push(to);
+    }
+  }
+  return { rootId, level, parent, maxLevel, reached: queue.length };
+}
+
+/** The shortest path root → clip (clip ids), or [] when the clip is not reached from the root. */
+export function levelPath(levels: StoryLevels, id: string | null): string[] {
+  if (!id || !(id in levels.level)) return [];
+  const path: string[] = [];
+  for (let at: string | null = id; at !== null; at = levels.parent[at] ?? null) path.unshift(at);
+  return path;
+}
+
+/**
+ * The path shown in the breadcrumb for the active clip: the trail the user drilled down (root first) while it still
+ * starts at the root, ends at the active clip, follows existing links and visits no clip twice; otherwise the
+ * shortest path from the root.
+ */
+export function branchPath(levels: StoryLevels, clips: readonly Clip[], trail: readonly string[], activeId: string | null): string[] {
+  const valid =
+    trail.length > 0 &&
+    trail[0] === levels.rootId &&
+    trail[trail.length - 1] === activeId &&
+    new Set(trail).size === trail.length &&
+    trail.every((id, i) => {
+      if (i === 0) return true;
+      const from = clips.find((c) => c.id === trail[i - 1]);
+      return !!from && from.choices.some((ch) => linkTarget(from, ch, clips) === id);
+    });
+  return valid ? [...trail] : levelPath(levels, activeId);
+}
+
+/** The trail after drilling from the current path into `targetId`: back to it if it is already on the path, else one level deeper. */
+export function drillTrail(path: readonly string[], targetId: string): string[] {
+  const at = path.indexOf(targetId);
+  return at >= 0 ? path.slice(0, at + 1) : [...path, targetId];
+}
+
+/**
+ * Story Flow columns: one per level (L0, L1, L2…), each in the order the search reached its clips, then one column of
+ * the clips L0 does not reach (in Media order; empty when every clip is reached).
+ */
+export function levelColumns(clips: readonly Clip[], levels: StoryLevels): { levels: string[][]; unreached: string[] } {
+  const cols: string[][] = Array.from({ length: levels.maxLevel + 1 }, () => []);
+  for (const id of Object.keys(levels.level)) cols[levels.level[id]].push(id);
+  return { levels: cols, unreached: storyClips(clips).filter((c) => !(c.id in levels.level)).map((c) => c.id) };
+}
+
+/**
+ * The choices that bring clips into `level` (from clips one level up). Removing them removes the level — and every level
+ * below it, which is only reached through it. Level 0 (the Start Point) cannot be removed.
+ */
+export function levelLinks(level: number, clips: readonly Clip[], levels: StoryLevels): { clipId: string; choiceId: string }[] {
+  if (level < 1) return [];
+  const out: { clipId: string; choiceId: string }[] = [];
+  for (const c of clips) {
+    if (levels.level[c.id] !== level - 1) continue;
+    for (const ch of c.choices) {
+      const to = linkTarget(c, ch, clips);
+      if (to && levels.level[to] === level) out.push({ clipId: c.id, choiceId: ch.id });
+    }
+  }
+  return out;
+}
+
+/**
+ * The clip Story Flow's footer (Add Video / Add Level) adds to: the selected clip when it is on the story path, else the
+ * Start Point (L0) — a Not linked clip that is only being looked at never becomes the target, so Add Level always works.
+ */
+export function footerHostId(levels: StoryLevels, selectedId: string | null): string | null {
+  return selectedId && selectedId in levels.level ? selectedId : levels.rootId;
 }

@@ -8,7 +8,10 @@ import { useMedia } from '../../store/media';
 import { player, usePlayer } from '../../store/player';
 import { OverlayLayer } from './OverlayLayer';
 import { SequenceVideo } from './SequenceVideo';
-import { useProject } from '../../store/project';
+import { AudioClipsPlayer } from './AudioClipsPlayer';
+import { clipTag, useProject } from '../../store/project';
+import { useStory } from '../../store/branch';
+import { levelTone } from '../../lib/levelColor';
 
 /** A file button; while Link original files is on, `onPick` opens the File System Access picker instead. */
 function FilePickerButton({ label, icon: Icon, onFiles, onPick, multiple = true }: {
@@ -61,6 +64,10 @@ export function Monitor({ align = 'center' }: { align?: 'center' | 'start' }) {
   const fxHover = useMedia((s) => s.fxHover);
   const fxHoverAsset = useMedia((s) => s.fxHoverAsset);
   const fxBypassId = useMedia((s) => s.fxBypassId);
+  const activeId = useProject((s) => s.activeClipId);
+  const clips = useProject((s) => s.clips);
+  const { activeLevel } = useStory();
+  const flowMode = useMedia((s) => s.storyFlowOpen || s.storyTreeOpen);
 
   let overlay: React.ReactNode = null;
   if (!hasClips) {
@@ -121,8 +128,29 @@ export function Monitor({ align = 'center' }: { align?: 'center' | 'start' }) {
         style={{ width: box.width, height: box.height }}
       >
         <SequenceVideo transport={player} previewFx={fxHover} previewAsset={fxHoverAsset} bypassFx={fxBypassId} />
+        <AudioClipsPlayer transport={player} />
         <OverlayLayer time={currentTime} width={box.width} height={box.height} />
         <button type="button" aria-label="Play or pause" className="absolute inset-0 z-[3] cursor-default" onClick={() => player.toggle()} tabIndex={-1} />
+        {/* Editor-only label (never in Preview or the export): the selected clip's level and fixed ID, shown while the
+            frame under the playhead is that clip. Smaller on the compact side preview beside Story Flow. */}
+        {clip && clip.id === activeId && box.width >= 180 && (
+          <div
+            data-testid="monitor-level-badge"
+            data-level={flowMode ? (activeLevel ?? undefined) : undefined}
+            className={`pointer-events-none absolute z-[3] flex max-w-[calc(100%-16px)] items-center rounded-lg border border-white/10 bg-black/60 backdrop-blur ${box.width < 360 ? 'left-2 top-2 gap-1.5 py-0.5 pl-0.5 pr-2 text-[10px]' : 'left-2.5 top-2.5 gap-2 py-1 pl-1 pr-2.5 text-[11px]'}`}
+          >
+            {flowMode && (
+              <span
+                className={`shrink-0 rounded-md border px-1.5 py-0.5 font-semibold tabular-nums ${levelTone(activeLevel).solid}`}
+              >
+                {activeLevel === 0 ? 'Start Point (L0)' : activeLevel !== null ? `Level ${activeLevel} · Active` : 'Not linked'}
+              </span>
+            )}
+            <span className={`min-w-0 truncate tabular-nums text-fg ${flowMode ? '' : 'py-0.5 pl-1.5'}`}>
+              {flowMode ? 'Clip ' : ''}{clipTag(clip, clips)} · {clip.name}
+            </span>
+          </div>
+        )}
         {overlay && (
           <div className="absolute inset-0 z-[4] flex flex-col items-center justify-center gap-2 bg-[#0c0c0e] p-6">
             {overlay}

@@ -9,6 +9,7 @@ import { ratioOf, useFitBox } from '../../lib/hooks';
 import { clamp } from '../../lib/time';
 import { useMedia } from '../../store/media';
 import { effectsFilter } from '../../lib/sequence';
+import { colorAt } from '../../lib/colorKeys';
 import {
   choiceTransition,
   CUT,
@@ -38,8 +39,8 @@ function rangeOf(clip: Clip, index: number | null) {
     const fx: ClipEffect[] = [];
     return { inPoint: 0, outPoint: clip.duration, speed: 1, volume: 1, muted: false, fadeIn: 0, fadeOut: 0, effects: NEUTRAL_EFFECTS, fx };
   }
-  const { inPoint, outPoint, speed, volume, muted, fadeIn, fadeOut, effects } = item;
-  return { inPoint, outPoint, speed: speed || 1, volume, muted, fadeIn, fadeOut, effects, fx: item.fx ?? [] };
+  const { inPoint, outPoint, speed, volume, muted, fadeIn, fadeOut, effects, colorKeys } = item;
+  return { inPoint, outPoint, speed: speed || 1, volume, muted, fadeIn, fadeOut, effects, colorKeys, fx: item.fx ?? [] };
 }
 
 /** A choice crossfade never lasts longer than the scene it fades into. */
@@ -345,7 +346,7 @@ function BranchingPreview() {
           {pictures.map(({ k, c, r, u, opacity, fx, passes }) => {
             const el = videos[k].current;
             const glOn = Boolean(gl && passes.length > 0 && el && el.videoWidth > 0 && gl.getStage());
-            const pic = fxPicture(fx, `${uid}-b${k}`, { filter: r ? effectsFilter(r.effects) : undefined });
+            const pic = fxPicture(fx, `${uid}-b${k}`, { filter: r ? effectsFilter(colorAt(r, u)) : undefined });
             const z = k === active ? 2 : 1;
             return (
               <Fragment key={k}>

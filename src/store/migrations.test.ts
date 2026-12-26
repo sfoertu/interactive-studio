@@ -101,7 +101,7 @@ describe('loading stored projects (rehydrate from localStorage)', () => {
     // Never a blob / object URL in localStorage.
     expect(localStorage.getItem(KEY)).not.toMatch(/blob:/);
     expect(Object.keys(stored.state).sort()).toEqual(
-      ['activeClipId', 'aspectRatio', 'choiceDesign', 'clips', 'overlays', 'selectedItemId', 'selectedOverlayId', 'sequence', 'startClipId', 'tab', 'timelineZoom', 'title'].sort(),
+      ['activeClipId', 'aspectRatio', 'choiceDesign', 'clips', 'lastSerial', 'overlays', 'selectedItemId', 'selectedOverlayId', 'sequence', 'startClipId', 'tab', 'timelineZoom', 'title'].sort(),
     );
   });
 });

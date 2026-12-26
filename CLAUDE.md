@@ -1,7 +1,7 @@
 # Interactive Studio — Master SOP
 
 A browser-based, client-side desktop video editor for short video clips (`.mp4` / `.webm`) that produces
-**branching interactive stories**. the Editor's **Link to** control edits branching during post-production; **Preview** opens the
+**branching interactive stories**. the Editor's **Story Flow** button (link picker) edits branching during post-production; **Preview** opens the
 full-screen interactive viewer overlay.
 
 ## Commands
@@ -14,7 +14,7 @@ full-screen interactive viewer overlay.
   version needs a new fixture and migration test. On Windows run it from `C:\…` (PowerShell); a lower-case `c:` working
   directory (Git Bash `/c/…`) makes Vitest load twice and fail with “failed to find the current suite”.
 - `npm run test:smoke [-- <url>]` — dependency-free browser smoke test (`scripts/smoke.mjs`, headless Edge / Chrome over
-  the DevTools protocol, throwaway profile) against a running `npm run dev`: empty state, import, Editor Link to (no self-link, no duplicate), multi-link list numbered 1–4 and renumbered after a removal with the Link to menu and the Inspector showing the same numbers, Link Settings popover, edge-grip trim of an unselected clip under a crossfade, Trim Mode (no one-click cut, bracket drag, Cancel, Apply), Choice
+  the DevTools protocol, throwaway profile) against a running `npm run dev`: empty state, import, header Editor | Story Flow switch (clean Editor without levels; no self-link, no duplicate), multi-link list numbered 1–4 and renumbered after a removal with the Story Flow menu and the Inspector showing the same numbers, levels (Start Point (L0), drill down into L1, Back, Start scene change), Add Video / Add Level (every level listed; panel stays after the last link is removed), Story Flow footer never targets a Not linked clip (Add Level 1 on L0, Link to L0 as Level 1), level pills, Remove level, Media / timeline #IDs, Story Tree (level bar, only in Story Flow), side panel collapse toggles, Add Level n clip for a clip without choices, Link Settings popover, edge-grip trim of an unselected clip under a crossfade, Audio panel (toggle in the Editor clip row, Import Audio, Detach + undo, Restore / re-detach, listen alone, Solo, .wav downloads), audio lanes (overlap routed to A3, same-lane crossfade, move, edge trim, volume line, Fade In handle, one undo step per drag, Inspector, simultaneous playback), Trim Mode (no one-click cut, bracket drag, Cancel, Apply), color keyframes (one-line presets, ◆ Keyframe, interpolation, diamond drag, Rec), Choice
   Design Studio, branching Preview, 1080p export, reload recovery, legacy import, Projects dialog, duplicate / rename /
   open, recovery restore, project file, newer-version refusal, second tab read-only, clean console
 - `npm run licenses` — fails if the shipped dependency tree has anything but MIT / ISC or an approved exception with its notice
@@ -50,7 +50,7 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
   `@webav/av-cliper` is not used (removed in Faz 0; its `@webav/mp4box.js` dependency is BSD-3-Clause) and `mediabunny` is MPL-2.0.
 - Animations: `framer-motion`
 - **Limited licence exception (owner decision, Faz 0):** `d3-ease` (BSD-3-Clause) is allowed **only** as the transitive
-  dependency of `@xyflow/react` (`@xyflow/system` → `d3-zoom` → `d3-transition` → `d3-ease`) that Story Flow needs; its
+  dependency of `@xyflow/react` (`@xyflow/system` → `d3-zoom` → `d3-transition` → `d3-ease`) that the Story Tree needs; its
   copyright notice and licence text are reproduced in `THIRD_PARTY_NOTICES.md`, which the build ships in `dist/`. Any other
   non-MIT/ISC package — direct or transitive — needs a new owner decision.
 - **Development-only licence exception (owner decision, Faz 0 Paket 3):** `expect-type` (Apache-2.0), pulled in by the
@@ -68,7 +68,10 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
 
 ## 4. Design system (Apple / Linear / Stripe aesthetic)
 
-- Layout: `48px` top header, `260px` left Media Bin, flexible center canvas, `300px` right Inspector.
+- Layout: `48px` top header, `232px` left Media Bin, flexible center canvas, `272px` right Inspector (owner decision, narrowed
+  from 260 / 300). Each side panel collapses / expands with one click from its header toggle (`toggle-media-panel` /
+  `toggle-inspector`; `media.mediaPanelOpen` / `inspectorOpen`, session only); choosing a left-panel tab or focusing the
+  Inspector reopens it. The centre canvas keeps tight 12 px padding.
 - Colors: canvas `#09090B`; panels `#111114` / `#18181B`; borders `1px solid rgba(255,255,255,0.08)`;
   primary text `#FAFAFA`; secondary text `#A1A1AA`; active controls & edges `#3B82F6`.
 - Typography: Inter; `tabular-nums` for all timecodes and durations.
@@ -128,9 +131,65 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
    slot preloads the next clip so cuts are gapless. Editor Play, scrubbing and Preview's plain-edit mode (no choices
    in the project) share this engine and the overlay layer; branching Preview plays scene by scene (each item's speed,
    colour, audio and animated effects at its own clip time; no overlays). Playhead, overlay track, V1 and A1 share one scale.
-   **Per-copy settings:** every item has its own speed (0.5× / 1× / 2×; timeline length = (Out − In) / speed), volume,
-   mute, Fade In / Fade Out (timeline seconds, multiplied with transition mixes) and **Color** (brightness /
-   contrast / saturation as CSS filter factors; presets Black & White and Cinematic; Reset).
+   **Per-copy settings:** every item has its own speed (0.5× / 1× / 2×; timeline length = (Out − In) / speed), volume
+   (a gain 0–200 %), mute, Fade In / Fade Out (timeline seconds, multiplied with transition mixes) and **Color** (brightness /
+   contrast / saturation as CSS filter factors; presets Black & White and Cinematic; Reset — one line of h-7 11 px chips).
+   **Colour keyframes** (`lib/colorKeys.ts` pure, `inspector/ColorPanel.tsx`): optional `item.colorKeys [{ t, brightness, contrast,
+   saturation }]` (t = timeline seconds from the copy's start; persist stays v10, cleaned on load by `normalizeColorKeys`). With keys
+   the colour is linear between them, held before the first / after the last (`colorAt`), in Play, scrubbing, plain and branching
+   Preview and the export; without keys the static values apply. The Color header's **● Rec** (session `media.colorRecord`): slider
+   moves while playing write keys at the playhead (`record`: an anchor one frame before, then at most one key per `RECORD_GAP` 0.1 s;
+   moves inside the gap update the take's last key). With keys, a slider / preset edits (or adds) the key at the playhead; **◆
+   Keyframe / Remove**, ◀ ▶ between keys, an **At** time field (seeks inside the copy), **Start / End** of the keyed range (rescales
+   the keys), Clear (keeps the colour at the playhead); Reset also removes the keys. Timeline: a 10 px band along the bottom of the
+   Effects track (only while a copy has keys) — amber diamonds (drag = move that key, kept between its neighbours) and a thin bar
+   between the first and last key (drag = move all); one undo step per drag. Trim / speed clamp the keys, split hands each part its
+   keys plus one at the cut.
+   **Audio** (`lib/audio.ts`, pure; `editor/AudioLanes.tsx`): fades are smooth S-curves (`fadeCurve`, half cosine — no click
+   at either end) and every audio overlap mixes with **equal power** (outgoing cos, incoming sin: `powerIn` / `powerOut`); A1's
+   gain is `itemGain` (`lib/sequence.ts`), shared by Editor Play, plain Preview and the export. A1 bars (the sound of the V1
+   copies) are live: the body drags / reorders like V1, edge grips trim the copy, and every audio bar (A1 and free clips) has a
+   **volume line** (rubber band drawn as the gain envelope; drag up / down, 0–200 %, 1 % steps snapping to 100 %, tip
+   "Volume 120%"; ↑ / ↓ keys) and **Fade In / Fade Out corner handles** (drag sideways; tip; arrows ±0.1 s), each drag one undo
+   step; the waveform is drawn scaled by the gain (volume × fades × crossfade) as it changes. **Free audio clips** (lanes A2,
+   A3… under A1; `AudioClip { clipId, start, inPoint, outPoint, lane, volume 0–2, muted, fadeIn, fadeOut }` in the optional
+   project field `audioClips` — persist stays v10, written only when not empty, cleaned on load by `normalizeAudioClips`):
+   dragging a Media clip onto the lanes (or the empty lane under them, "A{n+1}") places its sound at the pointer, 1×, whole
+   source. Drag the body to move it (frames, never before 0) and up / down to another lane; edge grips trim In (the start moves
+   with it, the Out end stays put) / Out (frames, ≥ `MIN_AUDIO` 0.2 s, inside the source; `trimAudio`). Clips on different
+   lanes play at once; on one lane a partial overlap is an equal-power crossfade (blue band with sin / cos curves and "Crossfade ·
+   n s"), and a lane never holds a clip inside another nor three at once — such a clip is routed to the next lane down
+   (`fitsLane` / `routeLane`); empty lanes close after a drag or delete (`compactLanes`). Selecting one (session
+   `media.selectedAudioId`) shows the **audio Inspector** (Starts at, In / Out, Ends at, Duration, Mute, Volume 0–200 %, Fade In /
+   Out sliders, its crossfades, Delete); Delete removes it and S / Ctrl+B / Split (toolbar, or the audio Inspector's Split at playhead) cut it at the playhead
+   (`splitAudioClip`: two independent clips, continuous In / Out and start, same volume, the first keeps Fade In and the second Fade Out,
+   no fade at the cut; one undo step; the second piece is selected). Pieces of one source read #07.1, #07.2… (`audioSegment`) in the Audio
+   panel (own row: #ID, start – end, ▶, S, Download) and Inspector, whose **Download .wav** saves only the selected piece
+   (`name-part2.wav`). A detached clip is fully independent of its copy: nothing done to the copy moves, trims or removes it (and the
+   other way round); `detachedFrom` is only read by Restore. Playback:
+   `AudioClipsPlayer` (one hidden <audio> per clip on the same transport, kept in step with the playhead; Monitor and plain
+   Preview); a gain above 100 % routes that element once through a Web Audio GainNode (`lib/audioOut.ts`; capped at 100 %
+   without Web Audio). Audio is heard while playing, not while scrubbing (as A1); free audio after the timeline's last video
+   frame is not played or exported. Branching Preview plays scene by scene without the free audio clips.
+   **Audio panel** (`editor/AudioPanel.tsx`; `media.audioPanelOpen`, session only, exclusive with Story Flow): the compact **Audio**
+   toggle (`h-6 px-2 text-[11px]`, at the right of the Editor's clip row; also in the Story Flow row) opens a slim 300 px column beside
+   the centred monitor. **In video clips** lists every V1 copy (#ID, name, duration) with **Detach** (`detachItemAudio`: a free clip **in place on A1** (lane `-1`, `A1_LANE`; the copy's linked A1 bar
+   gives way to it — `isDetached`; it goes to a lane under A1 only where it would overlap sound still linked to a neighbour, e.g. a
+   transition, or another A1 clip — `a1Blocked`; `settleA1` runs inside every store update and moves an A1 clip under A1 when linked sound
+   comes back beneath it, same undo step) with the copy's start, trim, volume and fades and the optional `detachedFrom` item id, the copy muted — one undo step; 1×
+   copies only). On A1 itself every linked bar shows an inline **Detach** on hover (plus **Restore** when
+   muted) and a detached clip an inline **Restore**. Detach is never locked: a muted copy shows **Restore** (`restoreItemAudio`: unmute + remove its detached clips, one undo
+   step) and an icon to detach another copy; the Inspector's Audio section shows Restore audio / Detach under Mute. Every row has **▶ / ❚❚**
+   (listen alone: `AuditionPlayer`, one hidden <audio> playing In … Out at the copy's speed with volume and fades — `auditionFrame`, mute
+   ignored; the transport pauses, timeline Play stops it) and free clips an **S** (Solo, session `media.soloAudioIds`: while any is soloed,
+   Editor Play and plain Preview hear only soloed clips — V1's own sound silent; `liveSolo` / `soloGain`; export unaffected). **Audio clips** lists the
+   free clips (mini waveform drawn with volume × fades, Mute, Volume, Fade In / Out, Delete, **Download** .wav). Footer: **+ Import Audio
+   (MP3 / WAV)** (`importAudioFiles`: a clip with optional `kind: 'audio'`, persist stays v10 — never on V1, not in the Media grid, the
+   story (`storyClips`), links or choice targets; its sound is placed at the playhead on the first lane that fits; audio files dropped with
+   videos go the same way; Locate file accepts .mp3 / .wav for them) and **Export Mix** (A1 + every lane to the end of the last sound).
+   Audio export is 16-bit PCM .wav at 48 kHz only (`lib/export/audioExport.ts` pure: `encodeWav`, `sampleRange`, `applyEnvelope`;
+   `audioMix.ts` the OfflineAudioContext mix shared with the MP4 export; `audioDownload.ts`). MP3 is not offered: every client-side MP3
+   encoder found (lamejs, LAME in WebAssembly, @mediabunny/mp3-encoder) is LGPL / MPL — adding one needs an owner decision.
    **Animated effects** (`lib/fx.ts`): the left panel's **Effects** tab (also the toolbar Effects button) is a library
    of **Slow Push** (kind `zoomIn`; Push in / Pull out + curve Smooth / Glide / Ease out / Linear, defaults = the old
    Zoom In), **Ken Burns** (slow zoom + pan in 8 directions, scaled so no edge shows), **Crash Zoom** (spring punch-in,
@@ -168,7 +227,10 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
    card and previews the effect on the monitor without editing; clicking applies it to the selected copy (else the
    copy under the playhead) at the playhead. Each effect (`item.fx[]`: kind, start / duration in timeline seconds from
    the copy's start, intensity 0–1, params) is a strip on the Effects track between the overlay track and V1 — drag
-   to move, edges to resize, lanes when overlapping; Delete removes only the effect. Copies never share effects;
+   to move, edges to resize (8 px grips; the other edge stays fixed; `lib/fxDrag.ts` `dragFx`, pure and unit-tested), inside its copy, never
+   shorter than 0.2 s (`MIN_FX_DRAG`; an effect stored shorter keeps its length), landing on whole frames or snapping within 8 px to the
+   playhead (where the drag began), the copy's edges and its other effects' edges (amber guide), with a floating "start – end" tip; one
+   undo step per drag; the Inspector's Timing edits Start / End / Duration (`fitFxRange`: a value that breaks the range moves the other edge); lanes when overlapping; Delete removes only the effect. Copies never share effects;
    `normalizeTransitions` clamps them to the copy's length and split hands each to its part. `fxFrame(effects, u)` is a
    pure, deterministic function of clip time u, so Play, scrubbing and plain Preview render the same frame (transform
    + SVG blur / RGB-split filters + flash / grain overlays, `FxLayers.tsx`); intensity 0 is the original picture.
@@ -203,32 +265,38 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
    scrubbing, plain Preview and the export draw the same frame; animation values this build does not know are kept
    and drawn static ("Unavailable animation"). Logos are not animated.
    **Undo / redo** (`store/history.ts`): Ctrl/⌘+Z, Ctrl/⌘+Shift+Z (Ctrl+Y) and toolbar buttons cover the sequence,
-   overlays and choice design / choice text; a drag, slider movement or focused text edit is one step (`beginGesture`/`endGesture`). Media library
+   overlays, free audio clips and choice design / choice text; a drag, slider movement or focused text edit is one step (`beginGesture`/`endGesture`). Media library
    actions (import, rename, adding / removing choices, targets) are not undoable.
-5. **Shared active clip:** Media Bin, Editor (Link to) and Inspector share one `activeClipId`.
+5. **Shared active clip:** Media Bin, Editor (Story Flow) and Inspector share one `activeClipId`.
 6. **Inspector:** clip header, Set as Start Scene toggle (the only place to set it), In/Out, collapsible Speed / Audio / Effects / Color (opened on demand,
    e.g. from the double-click menu), Interactive Choices (the clip's links as "Leads to" rows — the same numbered badge 1, 2, 3… and
    the target's name — or "Not linked"; and, with buttons, a quiet **Advanced button design** link that opens the
    Choice Design Studio), Transition. A selected animated effect shows its panel on top. Selecting an overlay shows the overlay Inspector
    (timing, text / size / colour / position, logo size / position).
-7. **Links (optional branching — plain editing needs no Start scene or links), in the Editor:** there is no separate
-   Story Flow tab (the header has no workspace tabs; a project saved on the old `tab: 'flow'` opens in the Editor). The
-   transport bar under the monitor carries, after the aspect toggle, **Link to** (`editor/LinkControl.tsx`) for the selected
+7. **Links (optional branching — plain editing needs no Start scene or links):** the header's centred segmented
+   **Editor | Story Flow** switch (`ModeSwitch` in `Header.tsx`, `mode-editor` / `mode-story-flow`, drives the session-only
+   `media.storyFlowOpen`; a project saved on the old `tab: 'flow'` opens in the Editor) is the only way between the two modes:
+   the mode never changes on its own (no auto-open on the first link or on load, no auto-close when the last link goes).
+   **Editor** is the clean editing workspace: the bar above the monitor is one 32 px row with only the selected clip's #ID chip
+   and name (`editor-clip-name`) and the Audio toggle on the right — no level pills, Start Point badge, totals, Back,
+   breadcrumb or Story Flow button — and the monitor badge reads just "#04 · name". **Story Flow** (disabled with no video
+   clips; with no clip selected it selects the Start Point (L0)) opens the branching workspace: the level pills, Back, Story Tree
+   and the Story Flow panel (below). The panel's **Add Video** opens the picker for the selected
    clip (`activeClipId`, so picking a clip in Media or on the timeline updates it): a listbox opening upward over the
    monitor (`editorLinkRows`): the clips already linked first, in link order with the same numbered badge as their
-   "Leads to" card (`LinkBadge`), then every other clip — never the clip itself — unnumbered (a dashed placeholder) until
+   "Leads to" card (`LinkBadge`), then the clips not in the story yet ("New Level n clip"), then the clips already on a level
+   ("Already in the story · links back", each marked "L1 · loops back") — never the clip itself — unnumbered (a dashed placeholder) until
    it is linked. One numbering everywhere: menu, cards, Inspector and the Link Settings header ("Link 2 → name") use the
    link's position, never the Media order. A clip may link to **several** clips: choosing an
    unlinked row **adds** a link (a new choice, default label "Button N") and the menu stays open; rows already linked show
    a check and are disabled (a clip is never linked twice: `addChoice` refuses a duplicate target, `updateChoice` keeps
    the old one, the Studio's Behavior target menu marks used clips "(already linked)"); at `MAX_CHOICES` (4) the menu
    says "4 of 4 links. Remove one to add another." The trigger reads "N linked" / "None". Beside the monitor, **only when
-   the selected clip has links**, `editor/LinkedStrip.tsx` shows a w-52 column headed "Leads to ›", top-aligned and
+   the selected clip has links**, `editor/LinkedStrip.tsx` shows a w-72 column (titled by level, see Levels), top-aligned and
    scrolling, one card per link in link order, numbered **1, 2, 3, 4 by position** (`linkedClips` — the order of the
    buttons in Preview; renumbered when one is removed): the target's aspect-video thumbnail, the navy number badge (black
    border, bold white digit) on the top-left outer corner, its duration, the video name (truncated, full name on hover),
-   and on hover a **Link Settings** gear and a × that unlinks (`removeChoice`). When the large cards would not all fit,
-   the list switches to compact rows (small thumbnail, name and duration beside it). The gear opens a popover beside the
+   and on hover a **Link Settings** gear and a × that unlinks (`removeChoice`). The gear opens a popover beside the
    card with the shared form (`components/LinkForm.tsx`, `ButtonForm` without its target field): Button Text (trash top
    right), Style Solid | Outline | Glass + colour pill (swatches / hex; clicking the active style again returns to the
    scene's design), Cut | Fade + duration, button effect (None / Sparkle flash / Glow pulse / Scale pop), Cancel / Save
@@ -242,9 +310,60 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
    `updateChoice` keeps the old target, and every load (persist `merge`, any schema version) runs `pruneLinks`, which removes
    choices with no target, a missing scene or the scene itself; removing a scene removes the links into it;
    `linkTarget` / `playableChoices` ignore self-links and the Studio's Behavior target menu leaves the scene out.
-   **Retired Story Flow canvas:** `components/flow/` (cards, `FlowLinks`, `ChoiceEdge` with `lib/flowRoute.ts`) and
-   `lib/sceneOrder.ts`'s `flowColumns` / `sceneNumbers` / `flowLinks` stay in the repo, unmounted and not in the bundle, with
-   `@xyflow/react` still a dependency; removing them (and the package) is a separate owner decision.
+   **Levels** (`store/branch.ts`, `editor/LevelBar.tsx`; pure maths in `lib/sceneOrder.ts`): L0 is the story root — the
+   Start scene, else the first timeline clip, else the first clip (`storyRootId`); every other clip's level is its shortest link
+   distance from L0, by breadth-first search in choice order that visits each clip once, so cycles end it (`storyLevels`;
+   clips L0 does not reach have no level). Recomputed on every change of links, Start scene or timeline. Each clip has a fixed
+   number shown as **#01, #02…** (optional `clip.serial`, persist stays v10: given on import above every number in use and the project's optional
+   `lastSerial` high-water mark, so a removed clip's number is never reused; missing or repeated numbers are filled in Media order on
+   load by `assignSerials`; `clipTag`). The #ID shows on the Media bin thumbnail, the timeline clip label, the monitor badge,
+   the branch panel cards and Story Tree nodes. In Story Flow, above the monitor: a chain of level
+   pills (L0 is always named **Start Point (L0)**, amber; later levels are short pills L1, L2… and the selected clip's level reads
+   "L1: Active" with a marker gliding under it; every pill is clickable (pointer, hover lift + glow) and opens its level —
+   the clip of it on the current path, else its first clip — and scrolls the branch panel to it (`openLevel`); the level at the top
+   of the panel's scroll is ringed (`useBranchTrail.inView`)), a short summary, **Back** (one level up the drilled path) and the
+   **Story Tree** button. The path is the session-only trail the user drilled down
+   (`useBranchTrail`; never stored) while it is still valid, else the shortest path (`branchPath`, `drillTrail`). In Story Flow the monitor
+   shows an editor-only badge "Start Point (L0)" (amber) / "Level 1 · Active" / "Not linked" + "Clip #04 · name" while the
+   frame under the playhead is the selected clip (never in Preview or the export; the Editor shows only "#04 · name"). The Story Flow picker (`LinkMenu`) lists each clip's #ID. Inspector: "Set as Start Point (L0)", "Interactive Choices (L1)" rows "1 name (#04)" and "Level flow: Start Point (L0) →
+   Level 1 (3 choices defined)".
+   **Level colours** (`lib/levelColor.ts`, owner decision): L0 amber / gold (dark text), L1 royal blue, L2 emerald, L3 violet,
+   L4 rose, then cycling; the open level is solid (pills, level section headers, monitor badge, Story Tree chips), other
+   levels a tinted outline. Choice numbers 1–4 stay navy. **Story Flow panel** (`editor/LinkedStrip.tsx`, `media.storyFlowOpen`, session only): a flex column — scrolling body and a fixed one-row 32 px footer (`border-t border-white/10`, h-6 buttons; its hints are screen-reader text and button titles); it has no header of its own.
+   While it is open the level bar above is **one single 32 px row** (`data-flow`, `overflow-hidden`; buttons and pills h-6, 11 px): the level pills,
+   a short summary ("5 clips · 3 not linked"), and on the right a short Back ("Back to L0 (#01)"), Audio and Story Tree. The header's
+   Editor switch closes it (the monitor is centred at full size again) and Story Flow reopens it. Body: every level stacked in one
+   scrolling list (`branch-scroll`: slim 6 px thumb, no track or arrows), sections divided by a hairline (`border-t border-white/5 pt-4`,
+   `space-y-5`) — Start Point (L0), Level 1, Level 2… (`levelColumns`), then "Not linked" — each under a solid
+   level-colour header pinned while its cards scroll by, with "n videos" and, below L0, **Remove level** (a second click confirms;
+   unlinks every choice from the level above into it, `levelLinks` / `removeLevel` — the levels below go too, the clips stay in
+   Media and on the timeline; not undoable, like any link removal). Cards carry a soft level-colour tint (~8 %), hairline border and left accent in the level colour, the thumbnail a ring in it and a
+   light wash on hover (`levelTone().card / cardActive / thumbRing / wash`; Not linked stays neutral): compact rows (44 px tall, `px-2 py-1`, 40 × 24 px thumbnail, 11 px one-line name, 10 px duration, "from #ID", #ID chip) in a grid of
+   ≥ 200 px columns under 18 px level labels, so a wide panel shows several per row; below
+   L0 the navy choice number = position among the choices of the clip it is reached from, with Link Settings / unlink on hover;
+   the selected clip's card is highlighted; a click opens the clip (`openClip`). While Add Level fills a clip (`useBranchTrail.panelFor`) the panel stays shown. Unlinked cards carry a one-click **Link** (+, `link-thumb-link`) that adds them as a choice of the selected clip (disabled at 4 choices). Width is shared in `EditorView`: while Story Flow is open the monitor is a compact side preview — 30 % of the centre width, 200–280 px (its level badge shrinks there), no taller than the row — and the panel takes the rest (12 px gap); without it the monitor is centred at full size.
+   **Height:** the monitor row keeps `min(340px, 38vh)` and gives way last; a **timeline splitter** (`TimelineSplitter`, between the
+   transport bar and the timeline toolbar: drag, double-click / Enter or its chevron to collapse / expand, ↑ / ↓ to nudge;
+   `media.timelineHeight`, session only) sets the track area between 200 px (collapsed: ruler, overlay, effects and V1 in full; A1
+   and the audio lanes scroll) and its natural 288 px (ruler … A1 plus the empty audio lane; more audio lanes scroll). Story Flow opens with it collapsed unless the user chose a height; on short windows it shrinks
+   to 200 px before the monitor row does. Pinned
+   footer, for the selected clip when it is on the story path, else the Start Point (L0) — a Not linked clip being looked at is never
+   the target (`footerHostId`), so Add Level is never disabled; with a Not linked clip selected the footer also shows **Link #05 to L0 as
+   Level 1** (`link-to-l0`; at 4 L0 choices disabled with a visible "L0 has 4 choices" hint); unlinked cards' one-click Link adds to the same
+   target ("Adds to #01 name → Level 1" on the left, the buttons on the right): **+ Add Video** (another choice: the picker, with "Import a video and
+   link it…"; when every other clip is already linked it goes straight to that import; at 4 choices it opens the picker with "4 of 4 choices", inline hint) and
+   **+ Add Level (Lx+2)** (when the selected clip has no choices yet it reads **+ Add Level n clip** and opens the picker for the first clip of that level — or, when every clip is already in the story, goes straight to importing a new one, since linking a clip that is already on a level only loops back — so it is never a dead end; levels are unlimited (L3 violet, L4 rose, then cycling); otherwise it opens one of its choices — asks which when there are several — one level deeper and opens its picker, or
+   the import right away when no unused clip is left: `addLevelFrom` / `continueFrom`). Under 820 px window height (`short:`
+   variant in `index.css`) the caption and hints hide and thumbnails / buttons shrink.
+   **Story Tree** (`editor/StoryTreeToggle.tsx` at the right of the Story Flow level bar, so only in Story Flow mode; switching to the Editor closes the tree;
+   `media.storyTreeOpen`, session only): shows `editor/StoryTreeView.tsx` (lazy chunk with `@xyflow/react`) over the monitor and branch panel (the monitor stays
+   mounted): columns by level (`levelColumns`) plus "Not linked from the Start Point", cards with level chip, #ID, duration and
+   choice count, lines labelled with choice numbers (dashed back to an earlier level), fitted to the view on open /
+   resize. Clicking a card opens it in the Editor (`openClip`: one level deeper when the selected clip leads to it, else
+   the shortest path); a double-click also returns to the monitor. Links are not edited in the graph.
+   **Retired Story Flow canvas:** (the old editable canvas, replaced by the Story Tree above) `components/flow/` (cards, `FlowLinks`, `ChoiceEdge` with `lib/flowRoute.ts`) and
+   `lib/sceneOrder.ts`'s `flowColumns` / `sceneNumbers` / `flowLinks` stay in the repo, unmounted and not in the bundle; `@xyflow/react` ships again, in the Story Tree's lazy chunk
+   (with the d3-ease notice). Removing the old files is a separate owner decision.
 8. **Preview (full-screen overlay):** starts at the optional Start scene, else the first timeline clip, and plays
    In → Out. A scene with choices then holds its last frame and shows subtle glassmorphic choice buttons
    (framer-motion); a choice starts the target clip at its In point with the choice's **transition**: **Cut** (default;
@@ -338,7 +457,7 @@ Başlamak için bir klip ekle → Add a clip to get started, Düzenlemek için b
   on a copy shrunk along the axis, so they do not band; the monitor's SVG blur is clipped to the frame like the
   canvas) — shader transitions via `Compositor.drawGlTransition` — glPasses via the GL
   stage, overlays) from muted per-item <video>s seeked frame by frame, mixes audio in an OfflineAudioContext with the
-  same gains (volume, mute, fades, transition mixes) and encodes with WebCodecs. Known gap: 0.5×/2× audio changes
+  same gains (volume, mute, fades, equal-power transition mixes, free audio clips with their crossfades) and encodes with WebCodecs. Known gap: 0.5×/2× audio changes
   pitch in the file (the editor preserves pitch).
 - **Persistence:** all media is processed client-side. **Never write video files or blob/object URLs to
   `localStorage` or to a project record.** The UI clearly shows when local media must be re-linked after a reload.

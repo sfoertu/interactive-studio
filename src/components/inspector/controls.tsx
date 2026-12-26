@@ -14,6 +14,7 @@ export function Section({
   highlight,
   sectionRef,
   testId,
+  action,
 }: {
   icon?: LucideIcon;
   title?: string;
@@ -26,6 +27,8 @@ export function Section({
   highlight?: boolean;
   sectionRef?: Ref<HTMLElement>;
   testId?: string;
+  /** Collapsible only: a control beside the header toggle (outside its button, so it never toggles the section). */
+  action?: ReactNode;
 }) {
   const heading = title && (
     <>
@@ -41,16 +44,19 @@ export function Section({
     >
       {title &&
         (collapsible ? (
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={onToggle}
-            className={`-mx-1 flex w-[calc(100%+0.5rem)] items-center gap-2 rounded-md px-1 text-left ${open ? 'mb-3' : ''}`}
-          >
-            {heading}
-            <span className="ml-auto text-[12px] tabular-nums text-fg-muted">{summary}</span>
-            <ChevronDown className={`size-4 text-fg-subtle transition-transform ${open ? 'rotate-180' : ''}`} />
-          </button>
+          <div className={`-mx-1 flex w-[calc(100%+0.5rem)] items-center gap-2 ${open ? 'mb-3' : ''}`}>
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={onToggle}
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 text-left"
+            >
+              {heading}
+              <span className="ml-auto truncate text-[12px] tabular-nums text-fg-muted">{summary}</span>
+              <ChevronDown className={`size-4 shrink-0 text-fg-subtle transition-transform ${open ? 'rotate-180' : ''}`} />
+            </button>
+            {action}
+          </div>
         ) : (
           <div className="mb-3 flex items-center gap-2">
             {heading}

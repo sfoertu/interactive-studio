@@ -4,6 +4,7 @@ import { glScale, grainTileUrl, leakStops, textureTransform, type FxFrame, type 
 import { EDGE_FADE_STOPS, textureImage } from '../texturePack';
 import { LINE_HEIGHT, OVERLAY_FONT, REF_PX, layoutOverlayText, overlayAnimFrame, overlayFontAt, overlayPadding } from '../overlayText';
 import { effectsFilter, WIPE_DIRECTIONS, type TimelineItem } from '../sequence';
+import { colorAt } from '../colorKeys';
 import { clamp } from '../time';
 import { glTransitionUniforms, type GlTransitionKind, type GlTransitionSettings } from '../transitionsGl';
 import type { Overlay, WipeDirection } from '../../store/project';
@@ -21,6 +22,8 @@ export interface GlTransitionSide {
   el: HTMLVideoElement;
   fx: FxFrame;
   passes: ReturnType<typeof glPasses>;
+  /** Copy time (seconds from the item's start) for its keyframed colour; 0 when omitted. */
+  u?: number;
 }
 
 const OPAQUE = { opacity: 1 } as const;
@@ -169,7 +172,7 @@ export class Compositor {
       layer.g.filter = 'none';
       layer.g.fillStyle = '#000';
       layer.g.fillRect(0, 0, W, H);
-      this.drawSlot(side.item, side.el, OPAQUE, null, side.fx, side.passes, layer.g);
+      this.drawSlot(side.item, side.el, OPAQUE, null, side.fx, side.passes, layer.g, side.u);
     }
     if (!this.trOut) {
       this.trOut = document.createElement('canvas');
@@ -199,6 +202,8 @@ export class Compositor {
     passes: ReturnType<typeof glPasses>,
     /** Where the slot is composited: the output frame, or a transition layer. */
     target: CanvasRenderingContext2D = this.out.g,
+    /** Copy time for the keyframed colour (`colorAt`). */
+    u = 0,
   ) {
     const { W, H } = this;
     // 1) Picture in the frame's local space (object-contain, transparent bars), colour filter applied.
@@ -232,7 +237,7 @@ export class Compositor {
     pg.globalAlpha = 1;
     pg.clearRect(0, 0, W, H);
     // Without a shader pass (no WebGL) the shader effects' CSS stand-in applies — as in the monitor (fxPicture).
-    pg.filter = [effectsFilter(item.effects), shaderDrawn ? '' : fx.fallbackFilter].filter(Boolean).join(' ') || 'none';
+    pg.filter = [effectsFilter(colorAt(item, u)), shaderDrawn ? '' : fx.fallbackFilter].filter(Boolean).join(' ') || 'none';
     pg.drawImage(source, r.x, r.y, r.w, r.h);
     pg.filter = 'none';
 

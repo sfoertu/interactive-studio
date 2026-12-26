@@ -1,0 +1,13 @@
+{
+  "enabledPlugins": {
+    "remotion@anthropic-plugin-directory": true,
+    "productivity@anthropic-plugin-directory": true,
+    "ui-design-review@anthropic-plugin-directory": true,
+    "stripe@anthropic-plugin-directory": true,
+    "ui-ux-pro-max@ui-ux-pro-max-skill": true,
+    "impeccable@impeccable": true,
+    "caveman@caveman": true,
+    "brag@brag": true,
+    "unslop@heydamir": true
+  }
+}

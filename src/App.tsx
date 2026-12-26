@@ -77,7 +77,7 @@ const isTextField = (el: HTMLElement | null) =>
   Boolean(el?.closest('input:not([type="range"]):not([type="checkbox"]):not([type="color"]), textarea, select, [contenteditable="true"]'));
 
 /**
- * Editor shortcuts: Space play/pause, I/O open Trim Mode on the start / end, S split, Home/End jump, ←/→ step 0.1 s (Shift: 1 s),
+ * Editor shortcuts: Space play/pause, I/O open Trim Mode on the start / end, S or Ctrl/⌘+B split, Home/End jump, ←/→ step 0.1 s (Shift: 1 s),
  * Delete removes the selection, Ctrl/⌘+Z undo, Ctrl/⌘+Shift+Z (or Ctrl+Y) redo.
  * While typing in a field every key keeps its normal text-editing meaning.
  */
@@ -116,6 +116,12 @@ function useEditorShortcuts() {
       }
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !isTextField(target)) {
         const k = e.key.toLowerCase();
+        // Ctrl / ⌘ + B: razor — split at the playhead (the selected audio clip, else the copy), like S.
+        if (k === 'b' && !e.shiftKey && useProject.getState().tab === 'editor') {
+          e.preventDefault();
+          splitAtPlayhead();
+          return;
+        }
         if (k === 'z' || k === 'y') {
           e.preventDefault();
           if (k === 'y' || e.shiftKey) redoEdit();
@@ -204,6 +210,8 @@ export default function App() {
   const settingsOpen = useMedia((s) => s.settingsOpen);
   const projectsOpen = useMedia((s) => s.projectsOpen);
   const designClipId = useMedia((s) => s.choiceDesignClipId);
+  const mediaOpen = useMedia((s) => s.mediaPanelOpen);
+  const inspectorOpen = useMedia((s) => s.inspectorOpen);
   useWindowFileDrop();
   useEditorShortcuts();
 
@@ -211,11 +219,11 @@ export default function App() {
     <div className="flex h-full min-w-[1100px] flex-col bg-canvas text-fg">
       <Header />
       <div className="flex min-h-0 flex-1">
-        <MediaBin />
-        <main className="flex min-w-0 flex-1 flex-col bg-canvas">
+        {mediaOpen && <MediaBin />}
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
           <EditorView />
         </main>
-        <Inspector />
+        {inspectorOpen && <Inspector />}
       </div>
       <DropOverlay />
       <AnimatePresence>{exportOpen && <ExportDialog key="export" />}</AnimatePresence>

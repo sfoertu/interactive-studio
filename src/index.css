@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Short windows: the branch panel drops its secondary lines so the list keeps room for cards. */
+@custom-variant short (@media (max-height: 820px));
+
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 
@@ -151,4 +154,29 @@
 /* The scene's entry point: a quiet dot where lines arrive, never a drag target. */
 .story-flow .react-flow__handle.react-flow__handle-left {
   cursor: default;
+}
+
+/* Branch list beside the monitor: a visible thin scrollbar and a stable gutter, so cards never look cut off. */
+/* Slim scrollbar for the Story Flow panel: a 6 px rounded thumb, no track or arrow buttons. */
+.branch-scroll {
+  scrollbar-gutter: stable;
+}
+.branch-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.branch-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.branch-scroll::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.branch-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.24);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .branch-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+  }
 }

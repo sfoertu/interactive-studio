@@ -4,7 +4,7 @@ import { itemId, layout, makeClip, project, seq, store } from '../test/helpers';
 import { editorLinkRows, flowLinks, linkedClips, linkOptions, sceneNumbers } from '../lib/sceneOrder';
 import { holdTrimEnd } from '../lib/sequence';
 import { roundFrame } from '../lib/time';
-import { choiceTitleRuns, choiceTransition, CUT, MAX_CHOICES, MIN_TRIM, normalizeTransitions, playableChoices, pruneLinks, sceneDesign } from './project';
+import { assignSerials, choiceTitleRuns, choiceTransition, CUT, MAX_CHOICES, MIN_TRIM, normalizeTransitions, playableChoices, pruneLinks, sceneDesign, type Clip } from './project';
 
 const flash = (start: number, duration: number) => ({ kind: 'flash' as const, start, duration, intensity: 1, params: {} });
 
@@ -158,8 +158,13 @@ describe('per-copy settings', () => {
   beforeEach(() => project(['a', 10], ['b', 4]));
 
   it('clamps volume, colour and fades', () => {
+    // Volume is a gain up to 200 %.
     store().setItemSettings(itemId(1), { volume: 1.5, effects: { brightness: 3, contrast: -1, saturation: 1 } });
-    expect(seq()[1].volume).toBe(1);
+    expect(seq()[1].volume).toBe(1.5);
+    store().setItemSettings(itemId(1), { volume: 3 });
+    expect(seq()[1].volume).toBe(2);
+    store().setItemSettings(itemId(1), { volume: -1 });
+    expect(seq()[1].volume).toBe(0);
     expect(seq()[1].effects).toEqual({ brightness: 2, contrast: 0, saturation: 1 });
     store().setItemSettings(itemId(1), { fadeIn: 9 });
     expect(seq()[1].fadeIn).toBe(4);
@@ -316,6 +321,27 @@ describe('interactive choices and routing', () => {
     expect(list()).toHaveLength(MAX_CHOICES);
     store().removeChoice('a', store().clips[0].choices[1].id);
     expect(list()).toEqual(['1:d', '2:e', '3:c']);
+  });
+
+  it('imported clips get the next fixed number; removing one does not renumber the rest', () => {
+    project(['a', 4], ['b', 4], ['c', 4]);
+    const serials = () => store().clips.map((c) => `${c.id}:${c.serial}`);
+    expect(serials()).toEqual(['a:1', 'b:2', 'c:3']);
+    store().removeClip('b');
+    store().addClip({ ...store().clips[0], id: 'd', serial: undefined, choices: [] });
+    expect(serials()).toEqual(['a:1', 'c:3', 'd:4']);
+  });
+
+  it('a removed clip’s #ID is never given again, and a repeated number is made unique', () => {
+    project(['a', 4], ['b', 4], ['c', 4]);
+    const serials = () => store().clips.map((c) => `${c.id}:${c.serial}`);
+    store().removeClip('c'); // the highest number goes…
+    store().addClip({ ...store().clips[0], id: 'd', serial: undefined, choices: [] });
+    expect(serials()).toEqual(['a:1', 'b:2', 'd:4']); // …and #03 is not reused
+    expect(store().lastSerial).toBe(4);
+    store().addClip({ ...store().clips[0], id: 'e', serial: 2, choices: [] }); // a copy carrying #02
+    expect(serials()).toEqual(['a:1', 'b:2', 'd:4', 'e:5']);
+    expect(assignSerials([{ id: 'x', serial: 7 } as Clip, { id: 'y', serial: 7 } as Clip, { id: 'z', serial: 0 } as Clip], 9).map((c) => c.serial)).toEqual([7, 10, 11]);
   });
 
   it('the Link to menu numbers linked clips exactly like Leads to (1, 2, 3…), then lists the rest unnumbered', () => {

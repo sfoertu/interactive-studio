@@ -27,6 +27,7 @@ export function resetProject() {
     clips: [],
     sequence: [],
     overlays: [],
+    audioClips: [],
     selectedItemId: null,
     selectedOverlayId: null,
     startClipId: null,
@@ -35,6 +36,7 @@ export function resetProject() {
     tab: 'editor',
     timelineZoom: 1,
     choiceDesign: DEFAULT_DESIGN,
+    lastSerial: undefined,
   });
 }
 

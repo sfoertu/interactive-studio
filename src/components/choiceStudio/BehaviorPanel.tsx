@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { useProject } from '../../store/project';
+import { isAudioSource, useProject } from '../../store/project';
 import { ChoiceTransitionControl } from '../ChoiceTransitionControl';
 import { Slider } from '../inspector/controls';
 import { Toggle } from '../ui';
@@ -31,7 +31,7 @@ export function BehaviorPanel() {
                   </option>
                   {/* A scene never links to itself (not offered), nor twice to one clip (another link's target is disabled). */}
                   {clips
-                    .filter((c) => c.id !== clip.id)
+                    .filter((c) => c.id !== clip.id && !isAudioSource(c))
                     .map((c) => {
                       const taken = clip.choices.some((o) => o.id !== choice.id && o.targetClipId === c.id);
                       return (

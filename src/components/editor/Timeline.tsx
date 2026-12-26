@@ -1,11 +1,10 @@
-import { Captions, Eye, Gauge, Image as ImageIcon, Type, VolumeX, Volume2, WandSparkles } from 'lucide-react';
+import { Captions, Eye, Gauge, Image as ImageIcon, RotateCcw, Type, Unlink, VolumeX, Volume2, WandSparkles } from 'lucide-react';
 import {
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -19,22 +18,28 @@ import {
   effectsFilter,
   getLayout,
   holdTrimEnd,
+  itemGain,
   nextTimelineSpan,
   trimViewLayout,
   useTimelineLayout,
   type TimelineItem,
 } from '../../lib/sequence';
 import { clamp, formatTime, roundFrame, roundTenth } from '../../lib/time';
+import { dragFx, FX_SNAP_PX } from '../../lib/fxDrag';
+import { colorAt, moveKey, shiftKeys } from '../../lib/colorKeys';
 import { beginGesture, endGesture } from '../../store/history';
 import { useMedia } from '../../store/media';
 import { player, seekToTrimEdge, usePlayer } from '../../store/player';
 import { focusTrimEdge, useTrim } from '../../store/trim';
 import { useLibrary } from '../../store/library';
-import { MIN_FX, transitionLabel, useProject, type ClipEffect, type Overlay } from '../../store/project';
+import { clipTag, isDetached, transitionLabel, useProject, type ClipEffect, type Overlay } from '../../store/project';
 import { effectLabel } from '../../lib/fx';
 import { useTexturePack } from '../../lib/texturePack';
 import { Tooltip } from '../ui';
 import { ClipMenu } from './ClipMenu';
+import { AudioEnvelope, AudioLaneHeaders, audioAreaHeight, AUD_LANE_H, EnvelopeWaveform, FreeAudioLanes, selectAudioClip } from './AudioLanes';
+import { audioEnd, laneCount } from '../../lib/audio';
+import { releaseFocus, trackPointer } from './pointer';
 
 /** dataTransfer type used when dragging a clip from the Media panel. */
 export const CLIP_DRAG_TYPE = 'application/x-interactive-studio-clip';
@@ -45,9 +50,14 @@ const RULER_H = 44;
 const OV_H = 40;
 /** Effect strips (Slow Push, Camera Shake…) of the clips below. */
 const FX_H = 32;
+/** Colour keyframe band along the bottom of the Effects track (only while some copy has keys). */
+const KEY_BAND_H = 10;
 const V1_TOP = RULER_H + OV_H + FX_H;
 const V1_H = 84;
 const A1_H = 60;
+/** Inline Detach / Restore on an A1 bar (shown on hover). */
+const a1Action =
+  'flex h-5 cursor-pointer items-center gap-1 rounded bg-black/70 px-1.5 text-[10px] font-medium text-fg ring-1 ring-white/15 hover:bg-black/85';
 const EMPTY_DURATION = 8;
 const DRAG_THRESHOLD = 4;
 /** How far past the crossfade range a slide may go before the drag turns into a reorder. */
@@ -58,59 +68,6 @@ const XF_LABEL_H = 18;
 const MIN_OVERLAY = 0.2;
 const DOUBLE_CLICK_MS = 450;
 const TICK_STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
-
-/** Drags that cancel the pointer default keep focus where it was; release it from inputs so keys act on the timeline. */
-function releaseFocus() {
-  const el = document.activeElement as HTMLElement | null;
-  if (el && el !== document.body && el.matches('input, textarea, select, [role="slider"]')) el.blur();
-}
-
-/** Captures the pointer and reports moves until release. */
-function trackPointer(
-  e: ReactPointerEvent<HTMLElement>,
-  onMove: (ev: PointerEvent) => void,
-  onUp?: (ev: PointerEvent) => void,
-) {
-  // Listen on window, not on the pressed element: a drag often re-renders the timeline (selection, trims), and an
-  // element that unmounts mid-drag would otherwise take its listeners with it and freeze the gesture.
-  const id = e.pointerId;
-  try {
-    e.currentTarget.setPointerCapture(id);
-  } catch {
-    /* capture is only an optimisation */
-  }
-  const move = (ev: PointerEvent) => {
-    if (ev.pointerId === id) onMove(ev);
-  };
-  const end = (ev: PointerEvent) => {
-    if (ev.pointerId !== id) return;
-    window.removeEventListener('pointermove', move);
-    window.removeEventListener('pointerup', end);
-    window.removeEventListener('pointercancel', end);
-    onUp?.(ev);
-  };
-  window.addEventListener('pointermove', move);
-  window.addEventListener('pointerup', end);
-  window.addEventListener('pointercancel', end);
-}
-
-function WaveformPath({ peaks, className, style }: { peaks: number[]; className?: string; style?: CSSProperties }) {
-  const d = useMemo(
-    () =>
-      peaks
-        .map((p, i) => {
-          const h = Math.max(p, 0.03) * 44;
-          return `M${i + 0.5} ${50 - h}V${50 + h}`;
-        })
-        .join(''),
-    [peaks],
-  );
-  return (
-    <svg viewBox={`0 0 ${peaks.length} 100`} preserveAspectRatio="none" className={className} style={style} aria-hidden>
-      <path d={d} stroke="currentColor" strokeWidth={0.62} fill="none" />
-    </svg>
-  );
-}
 
 function TrackHeader({ icon: Icon, name, kind, height }: { icon: typeof Eye; name: string; kind: string; height: number }) {
   return (
@@ -186,6 +143,7 @@ const overlayName = (o: Overlay) => (o.kind === 'logo' ? 'Logo' : o.text.trim() 
 
 export function Timeline() {
   const storeLayout = useTimelineLayout();
+  const clips = useProject((s) => s.clips);
   /** While an In edge is dragged: the dragged item's index and the display shift that holds its Out end in place. */
   const [trimHold, setTrimHold] = useState<{ index: number; dt: number } | null>(null);
   /** Trim Mode: the copy is drawn at its whole source length, cut-off head / tail beside the kept range. */
@@ -205,6 +163,11 @@ export function Timeline() {
   const selectedOverlayId = useProject((s) => s.selectedOverlayId);
   const activeClipId = useProject((s) => s.activeClipId);
   const overlays = useProject((s) => s.overlays);
+  const audioClips = useProject((s) => s.audioClips);
+  const audioLanes = laneCount(audioClips);
+  const lanesRef = useRef<HTMLDivElement>(null);
+  /** A Media clip dragged over the free audio lanes: where its audio would land. */
+  const [audioDrop, setAudioDrop] = useState<{ time: number; lane: number } | null>(null);
   const urls = useMedia((s) => s.urls);
   const selectedTransitionId = useMedia((s) => s.selectedTransitionId);
   const inspectorFocus = useMedia((s) => s.inspectorFocus);
@@ -218,6 +181,8 @@ export function Timeline() {
   const [dropBoundary, setDropBoundary] = useState<number | null>(null);
   /** Item being reordered and its horizontal pointer offset. */
   const [reorder, setReorder] = useState<{ id: string; dx: number } | null>(null);
+  /** While an effect strip is dragged: its range and the snap target it sits on (project time), for the tooltip / guide. */
+  const [fxDrag, setFxDrag] = useState<{ fxId: string; start: number; end: number; snap: number | null } | null>(null);
   /** While sliding or trimming, the time scale is frozen so the clip stays under the pointer. */
   const [scaleLock, setScaleLock] = useState<number | null>(null);
   /** Double-click menu of a timeline copy. */
@@ -247,8 +212,16 @@ export function Timeline() {
     [layout, tv],
   );
   const fxLanes = useMemo(() => overlayLanes(fxStrips), [fxStrips]);
+  /** Copies with colour keyframes: drawn as a thin band (range bar + diamonds) along the bottom of the Effects track. */
+  const keyedItems = useMemo(() => layout.items.filter((i) => (i.colorKeys?.length ?? 0) > 0), [layout]);
+  const keyBand = keyedItems.length > 0 ? KEY_BAND_H : 0;
+  /** While a colour key (or the whole keyed range) is dragged: where it is, for the floating tip. */
+  const [keyTip, setKeyTip] = useState<{ t: number; label: string } | null>(null);
   const hasItems = layout.items.length > 0;
-  const overlayEnd = overlays.reduce((m, o) => Math.max(m, o.end), 0);
+  const overlayEnd = Math.max(
+    overlays.reduce((m, o) => Math.max(m, o.end), 0),
+    audioClips.reduce((m, a) => Math.max(m, audioEnd(a)), 0),
+  );
   // The ruler scale only re-fits on Fit / zoom: a shorter sequence keeps the span, so trims visibly shrink in place.
   const span = useMedia((s) => s.timelineSpan);
   const fitTotal = Math.max(storeLayout.total, overlayEnd, 0.1);
@@ -511,6 +484,15 @@ export function Timeline() {
     const fxStart = fx.start;
     const fxLen = fx.duration;
     const fxEnd = fxStart + fxLen;
+    // Snap targets in copy time: the playhead where the drag began (it follows the drag after that), the copy's edges
+    // and the edges of its other effects.
+    const head = usePlayer.getState().currentTime - item.start;
+    const snaps = [
+      0,
+      item.length,
+      ...(head >= 0 && head <= item.length ? [head] : []),
+      ...item.fx.filter((f) => f.id !== fx.id).flatMap((f) => [f.start, f.start + f.duration]),
+    ];
     let moved = false;
     setScaleLock(duration);
     beginGesture();
@@ -521,44 +503,122 @@ export function Timeline() {
         if (!moved && Math.abs(dx) < DRAG_THRESHOLD) return;
         moved = true;
         const dt = pps > 0 ? dx / pps : 0;
-        const { updateFx } = useProject.getState();
-        if (part === 'move') {
-          updateFx(item.id, fx.id, { start: roundTenth(clamp(fxStart + dt, 0, Math.max(0, item.length - fxLen))) });
-        } else if (part === 'start') {
-          const s = roundTenth(clamp(fxStart + dt, 0, fxEnd - MIN_FX));
-          updateFx(item.id, fx.id, { start: s, duration: roundTenth(fxEnd - s) });
-        } else {
-          updateFx(item.id, fx.id, { duration: roundTenth(clamp(fxEnd + dt, fxStart + MIN_FX, item.length) - fxStart) });
+        // On a snap target the edge sits exactly on it; elsewhere the dragged edge lands on a whole frame.
+        const next = dragFx({ part, dt, start: fxStart, duration: fxLen, length: item.length, snaps, tolerance: pps > 0 ? FX_SNAP_PX / pps : 0 });
+        let range = { start: next.start, duration: next.duration };
+        if (next.snappedTo === null) {
+          if (part === 'move') range = { ...range, start: clamp(roundFrame(next.start), 0, Math.max(0, item.length - next.duration)) };
+          else if (part === 'start') {
+            const st = Math.min(roundFrame(next.start), next.start + next.duration - Math.min(next.duration, 0.2));
+            range = { start: st, duration: fxEnd - st };
+          } else range = { ...range, duration: Math.max(Math.min(fxLen, 0.2), Math.min(item.length, roundFrame(fxStart + next.duration)) - fxStart) };
         }
+        useProject.getState().updateFx(item.id, fx.id, range);
+        setFxDrag({
+          fxId: fx.id,
+          start: item.start + range.start,
+          end: item.start + range.start + range.duration,
+          snap: next.snappedTo === null ? null : item.start + next.snappedTo,
+        });
         const cur = useProject.getState().sequence.find((i) => i.id === item.id)?.fx.find((f) => f.id === fx.id);
         if (cur) player.seek(item.start + (part === 'end' ? Math.max(cur.start, cur.start + cur.duration - 0.03) : cur.start));
       },
       (ev) => {
         setScaleLock(null);
+        setFxDrag(null);
         endGesture();
         if (!moved) player.seek(clamp(timeAt(ev.clientX), item.start + fxStart, item.start + fxEnd));
       },
     );
   };
 
+  /* ---------- Colour keyframes: drag a diamond to move that key, the bar between them to move them all ---------- */
+  const onColorKeyPointerDown = (item: TimelineItem, index: number | null) => (e: ReactPointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    releaseFocus();
+    player.pause();
+    useProject.getState().selectItem(item.id);
+    const media = useMedia.getState();
+    media.selectTransition(null);
+    media.selectFx(null);
+    media.focusInspector('color');
+    const startX = e.clientX;
+    const keys = item.colorKeys ?? [];
+    const t0 = index === null ? timeAt(e.clientX) - item.start : keys[index].t;
+    let moved = false;
+    setScaleLock(duration);
+    beginGesture();
+    trackPointer(
+      e,
+      (ev) => {
+        const dx = ev.clientX - startX;
+        if (!moved && Math.abs(dx) < DRAG_THRESHOLD) return;
+        moved = true;
+        const dt = pps > 0 ? dx / pps : 0;
+        const next = index === null ? shiftKeys(keys, dt, item.length) : moveKey(keys, index, t0 + dt, item.length);
+        useProject.getState().setColorKeys(item.id, next);
+        const at = index === null ? next[0].t : next[index].t;
+        setKeyTip(
+          index === null
+            ? { t: item.start + (next[0].t + next[next.length - 1].t) / 2, label: `${formatTime(item.start + next[0].t)} – ${formatTime(item.start + next[next.length - 1].t)}` }
+            : { t: item.start + at, label: formatTime(item.start + at) },
+        );
+        player.seek(item.start + at);
+      },
+      () => {
+        setScaleLock(null);
+        setKeyTip(null);
+        endGesture();
+        if (!moved) player.seek(item.start + clamp(t0, 0, item.length));
+      },
+    );
+  };
+
   /* ---------- Drop from the Media panel ---------- */
   const isClipDrag = (e: ReactDragEvent) => Array.from(e.dataTransfer.types).includes(CLIP_DRAG_TYPE);
+  /** Over the free audio lanes (A2… and the empty lane under them): the lane under the pointer, else null. */
+  const audioLaneAt = (clientY: number) => {
+    const rect = lanesRef.current?.getBoundingClientRect();
+    if (!rect || clientY < rect.top || tv) return null;
+    return clamp(Math.floor((clientY - rect.top) / AUD_LANE_H), 0, audioLanes);
+  };
   const onDragOver = (e: ReactDragEvent<HTMLDivElement>) => {
     if (!isClipDrag(e)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
+    const lane = audioLaneAt(e.clientY);
+    if (lane !== null) {
+      setDropBoundary(null);
+      setAudioDrop({ time: roundFrame(timeAt(e.clientX)), lane });
+      return;
+    }
+    setAudioDrop(null);
     setDropBoundary(boundaryAt(layout, timeAt(e.clientX)));
   };
   const onDragLeave = (e: ReactDragEvent<HTMLDivElement>) => {
-    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropBoundary(null);
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setDropBoundary(null);
+      setAudioDrop(null);
+    }
   };
   const onDrop = (e: ReactDragEvent<HTMLDivElement>) => {
     if (!isClipDrag(e)) return;
     e.preventDefault();
     const clipId = e.dataTransfer.getData(CLIP_DRAG_TYPE);
     const boundary = boundaryAt(layout, timeAt(e.clientX));
+    const lane = audioLaneAt(e.clientY);
     setDropBoundary(null);
+    setAudioDrop(null);
     if (!useProject.getState().clips.some((c) => c.id === clipId)) return;
+    if (lane !== null) {
+      // Onto an audio lane: the clip's sound on its own track, starting under the pointer.
+      player.pause();
+      const id = useProject.getState().addAudioClip(clipId, roundFrame(timeAt(e.clientX)), lane);
+      if (id) selectAudioClip(id);
+      return;
+    }
     player.pause();
     const id = useProject.getState().insertItem(clipId, boundary);
     const added = getLayout().items.find((i) => i.id === id);
@@ -598,7 +658,7 @@ export function Timeline() {
   }
 
   return (
-    <div className="flex shrink-0 border-t border-line bg-panel" style={{ height: V1_TOP + V1_H + A1_H }}>
+    <div className="flex shrink-0 border-t border-line bg-panel" style={{ height: V1_TOP + V1_H + A1_H + audioAreaHeight(audioLanes) }}>
       <div className="w-[104px] shrink-0 border-r border-line">
         <div style={{ height: RULER_H }} />
         <OverlayTrackHeader enabled={hasItems} />
@@ -615,6 +675,7 @@ export function Timeline() {
         </div>
         <TrackHeader icon={Eye} name="V1" kind="Video" height={V1_H} />
         <TrackHeader icon={Volume2} name="A1" kind="Audio" height={A1_H} />
+        <AudioLaneHeaders lanes={audioLanes} />
       </div>
 
       <div ref={viewportRef} className="relative min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
@@ -684,16 +745,37 @@ export function Timeline() {
 
           {/* Effect strips (each belongs to the clip below it) */}
           <div className={`relative border-t border-line ${tv ? 'pointer-events-none opacity-35' : ''}`} style={{ height: FX_H }} data-testid="fx-track">
-            {hasItems && fxStrips.length === 0 && (
+            {hasItems && fxStrips.length === 0 && !keyBand && (
               <span className="pointer-events-none absolute top-1/2 -translate-y-1/2 text-[11px] text-fg-subtle" style={{ left: PAD + 4 }}>
                 Effects from the library appear here, above their clip
               </span>
+            )}
+            {fxDrag && (
+              <>
+                {/* Floating range while moving / resizing (project time). */}
+                <div
+                  data-testid="fx-drag-tip"
+                  className="pointer-events-none absolute bottom-full z-30 mb-1 -translate-x-1/2 whitespace-nowrap rounded-md border border-line-strong bg-elevated px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-fg shadow-lg shadow-black/50"
+                  style={{ left: x((fxDrag.start + fxDrag.end) / 2) }}
+                >
+                  {formatTime(fxDrag.start)} – {formatTime(fxDrag.end)}
+                </div>
+                {/* Snap guide through the Effects track and V1 at the target the edge landed on. */}
+                {fxDrag.snap !== null && (
+                  <div
+                    data-testid="fx-snap-guide"
+                    aria-hidden
+                    className="pointer-events-none absolute top-0 z-30 w-px bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,0.7)]"
+                    style={{ left: x(fxDrag.snap), height: FX_H + V1_H }}
+                  />
+                )}
+              </>
             )}
             {fxStrips.map(({ item, e }) => {
               const isSel = e.id === selectedFxId && item.id === selectedItemId;
               const left = x(item.start + e.start);
               const width = Math.max(6, e.duration * pps);
-              const laneH = (FX_H - 6) / fxLanes.count;
+              const laneH = (FX_H - 6 - keyBand) / fxLanes.count;
               const name = effectLabel(e);
               const dragging = reorder?.id === item.id;
               return (
@@ -708,8 +790,8 @@ export function Timeline() {
                   aria-label={`${name} on ${item.clip.name}, ${formatTime(e.start)} to ${formatTime(e.start + e.duration)} in the clip`}
                   title={`${name} · ${formatTime(item.start + e.start)} → ${formatTime(item.start + e.start + e.duration)} — drag to move, drag the edges to change the length`}
                   onPointerDown={onFxPointerDown(item, e, 'move')}
-                  className={`absolute flex cursor-grab items-center overflow-hidden rounded-md border px-2 text-[10px] font-semibold leading-none ${
-                    isSel ? 'z-10 border-accent bg-accent/30 text-white' : 'border-amber-300/35 bg-amber-300/15 text-amber-100'
+                  className={`group absolute flex cursor-grab items-center overflow-hidden rounded-md border px-2 text-[10px] font-semibold leading-none ${
+                    isSel ? 'z-10 border-accent bg-accent/30 text-white shadow-[0_0_0_1px_rgba(59,130,246,0.45),0_2px_8px_-2px_rgba(59,130,246,0.5)]' : 'border-amber-300/35 bg-amber-300/15 text-amber-100 hover:border-amber-300/60'
                   } ${dragging ? 'opacity-60' : ''}`}
                   style={{
                     left: left + 1,
@@ -725,10 +807,65 @@ export function Timeline() {
                       key={part}
                       data-testid={`fx-${part}-handle`}
                       onPointerDown={onFxPointerDown(item, e, part)}
-                      className={`absolute inset-y-0 w-1.5 cursor-ew-resize ${part === 'start' ? 'left-0' : 'right-0'} ${
+                      title={part === 'start' ? 'Drag to change where the effect starts' : 'Drag to change where the effect ends'}
+                      className={`absolute inset-y-0 z-[1] flex w-2 cursor-ew-resize items-center justify-center ${part === 'start' ? 'left-0' : 'right-0'} ${
                         isSel ? 'bg-accent' : 'hover:bg-white/25'
                       }`}
-                    />
+                    >
+                      {/* Grip: two short lines, shown on the selected strip and on hover. */}
+                      <span
+                        aria-hidden
+                        className={`h-2.5 w-px rounded-full bg-white/80 shadow-[2px_0_0_rgba(255,255,255,0.8)] transition-opacity ${isSel ? 'opacity-100' : 'opacity-0 group-hover:opacity-70'}`}
+                      />
+                    </span>
+                  ))}
+                </div>
+              );
+            })}
+            {keyTip && (
+              <div
+                data-testid="color-key-tip"
+                className="pointer-events-none absolute bottom-full z-30 mb-1 -translate-x-1/2 whitespace-nowrap rounded-md border border-line-strong bg-elevated px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-fg shadow-lg shadow-black/50"
+                style={{ left: x(keyTip.t) }}
+              >
+                Color · {keyTip.label}
+              </div>
+            )}
+            {keyedItems.map((item) => {
+              const keys = item.colorKeys ?? [];
+              const base = item.start + (tv && item.id === tv.itemId ? tv.head : 0);
+              const top = FX_H - KEY_BAND_H;
+              const a = x(base + keys[0].t);
+              const b = x(base + keys[keys.length - 1].t);
+              return (
+                <div key={item.id} className="contents" data-testid="color-keys-row" data-item={item.id}>
+                  {keys.length > 1 && (
+                    <div
+                      data-testid="color-key-bar"
+                      role="button"
+                      aria-label={`Color keyframes on ${item.clip.name}, ${formatTime(keys[0].t)} to ${formatTime(keys[keys.length - 1].t)} in the clip`}
+                      title="Color keyframes — drag to move them all"
+                      onPointerDown={onColorKeyPointerDown(item, null)}
+                      className="group absolute flex cursor-grab items-center"
+                      style={{ left: a, width: Math.max(2, b - a), top, height: KEY_BAND_H }}
+                    >
+                      <span aria-hidden className="h-0.5 w-full rounded-full bg-amber-300/45 group-hover:bg-amber-300/80" />
+                    </div>
+                  )}
+                  {keys.map((k, i) => (
+                    <span
+                      key={i}
+                      data-testid="color-key"
+                      data-t={k.t.toFixed(2)}
+                      role="button"
+                      aria-label={`Color keyframe at ${formatTime(k.t)} in ${item.clip.name}`}
+                      title={`Color keyframe · ${formatTime(item.start + k.t)} · B ${Math.round(k.brightness * 100)}% C ${Math.round(k.contrast * 100)}% S ${Math.round(k.saturation * 100)}% — drag to move`}
+                      onPointerDown={onColorKeyPointerDown(item, i)}
+                      className="absolute z-[2] flex size-3 -translate-x-1/2 cursor-ew-resize items-center justify-center"
+                      style={{ left: x(base + k.t), top: top + (KEY_BAND_H - 12) / 2 }}
+                    >
+                      <span aria-hidden className="size-[7px] rotate-45 rounded-[1px] border border-black/60 bg-amber-300 shadow-[0_0_4px_rgba(252,211,77,0.6)] hover:bg-amber-200" />
+                    </span>
                   ))}
                 </div>
               );
@@ -753,7 +890,7 @@ export function Timeline() {
               const offline = !urls[item.clip.id];
               const left = x(item.start);
               const width = item.length * pps;
-              const fx = effectsFilter(item.effects);
+              const fx = effectsFilter(colorAt(item, 0));
               const badges = width > 96;
               return (
                 <div
@@ -793,6 +930,7 @@ export function Timeline() {
                         badges ? 'max-w-[calc(100%-5.5rem)]' : 'max-w-[calc(100%-1.5rem)]'
                       }`}
                     >
+                      <span data-testid="timeline-clip-id" className="mr-1 tabular-nums text-fg-muted">{clipTag(item.clip, clips)}</span>
                       {item.clip.name}
                     </span>
                   )}
@@ -858,7 +996,7 @@ export function Timeline() {
             {!reorder &&
               !tv &&
               layout.items.flatMap((item) =>
-                item.length * pps <= 30
+                item.length * pps <= 30 || isDetached(audioClips, item.id)
                   ? []
                   : (['in', 'out'] as const).map((edge) => (
                       <span
@@ -934,27 +1072,41 @@ export function Timeline() {
               <div className="absolute inset-y-2.5 rounded-md border border-dashed border-line-strong" style={{ left: PAD, right: PAD }} />
             )}
             {layout.items.map((item) => {
+              // A copy whose sound is detached: its free clip takes its place on A1 (drawn with the audio lanes).
+              if (isDetached(audioClips, item.id)) return null;
               const { clip } = item;
               const wf = clip.waveform;
               const isDragging = reorder?.id === item.id;
+              const isSel = item.id === selectedItemId;
               const w = item.length * pps;
+              const barW = Math.max(2, w - 2);
               return (
                 <div
                   key={item.id}
-                  className={`pointer-events-none absolute inset-y-2.5 overflow-hidden rounded-md border ${
-                    item.id === selectedItemId ? 'border-wave/60 bg-wave/10' : 'border-white/10 bg-raised/70'
+                  data-testid="a1-item"
+                  data-item-id={item.id}
+                  data-volume={item.volume.toFixed(2)}
+                  title={`${item.clip.name} — audio of the V1 copy: drag the line for volume, the top corners for fades`}
+                  onPointerDown={onItemPointerDown(item)}
+                  onDoubleClick={onItemDoubleClick(item)}
+                  className={`group/abar absolute inset-y-2.5 cursor-grab overflow-hidden rounded-md border ${
+                    isSel ? 'border-wave/60 bg-wave/10' : 'border-white/10 bg-raised/70'
                   } ${isDragging ? 'z-20 opacity-85' : ''} ${item.muted ? 'opacity-40' : ''}`}
                   style={{
                     left: x(item.start) + 1,
-                    width: Math.max(2, w - 2),
+                    width: barW,
                     transform: isDragging ? `translateX(${reorder.dx}px)` : undefined,
                   }}
                 >
                   {clip.waveformStatus === 'ready' && wf ? (
-                    <WaveformPath
+                    <EnvelopeWaveform
                       peaks={wf.peaks}
-                      className="absolute inset-y-0 h-full text-wave"
-                      style={{ left: (-item.inPoint * pps) / item.speed - 1, width: (wf.duration * pps) / item.speed }}
+                      wfDuration={wf.duration}
+                      inPoint={item.inPoint}
+                      speed={item.speed}
+                      pps={pps}
+                      gainAt={(u) => itemGain(layout, { ...item, muted: false }, item.start + u)}
+                      className="text-wave"
                     />
                   ) : (
                     w > 90 && (
@@ -967,21 +1119,103 @@ export function Timeline() {
                       </div>
                     )
                   )}
-                  {/* Fade In / Fade Out ramps */}
-                  {(item.fadeIn > 0 || item.fadeOut > 0) && w > 4 && (
-                    <svg className="absolute inset-0 size-full" preserveAspectRatio="none" viewBox={`0 0 ${w} 100`} aria-hidden data-testid="fade-ramps">
-                      {item.fadeIn > 0 && (
-                        <path d={`M0 100 L${item.fadeIn * pps} 0 L0 0 Z`} fill="rgba(9,9,11,0.55)" stroke="rgba(56,189,248,0.8)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+                  {/* Volume line (0–200 %) and Fade In / Fade Out corner handles, drawn as the gain envelope. */}
+                  <AudioEnvelope
+                    w={barW}
+                    h={A1_H - 20}
+                    pps={pps}
+                    length={item.length}
+                    volume={item.volume}
+                    muted={item.muted}
+                    fadeIn={item.fadeIn}
+                    fadeOut={item.fadeOut}
+                    selected={isSel}
+                    disabled={Boolean(tv) || isDragging}
+                    name={item.clip.name}
+                    testPrefix="a1"
+                    onSelect={() => {
+                      useProject.getState().selectItem(item.id);
+                      useMedia.getState().selectTransition(null);
+                      useMedia.getState().selectFx(null);
+                    }}
+                    onVolume={(volume) => useProject.getState().setItemSettings(item.id, { volume })}
+                    onFade={(which, v) => useProject.getState().setItemSettings(item.id, which === 'in' ? { fadeIn: v } : { fadeOut: v })}
+                  />
+                  {/* Inline on hover: Detach (the sound becomes its own clip, in place on A1); a muted copy whose
+                      detached clip was deleted offers Restore too. */}
+                  {!tv && !isDragging && w > 70 && (
+                    <div className="absolute right-3 top-1 z-[6] hidden items-center gap-1 group-hover/abar:flex">
+                      {item.muted && (
+                        <button
+                          type="button"
+                          data-testid="a1-restore"
+                          title="Restore: unmute this copy's own sound"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            useProject.getState().restoreItemAudio(item.id);
+                          }}
+                          className={a1Action}
+                        >
+                          <RotateCcw className="size-3" strokeWidth={2} />
+                          Restore
+                        </button>
                       )}
-                      {item.fadeOut > 0 && (
-                        <path d={`M${w} 100 L${w - item.fadeOut * pps} 0 L${w} 0 Z`} fill="rgba(9,9,11,0.55)" stroke="rgba(56,189,248,0.8)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+                      {item.speed === 1 && (
+                        <button
+                          type="button"
+                          data-testid="a1-detach"
+                          title="Detach: make this sound its own clip, in place on A1 (one undo step)"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const id = useProject.getState().detachItemAudio(item.id);
+                            if (id) selectAudioClip(id);
+                          }}
+                          className={a1Action}
+                        >
+                          <Unlink className="size-3" strokeWidth={2} />
+                          Detach
+                        </button>
                       )}
-                    </svg>
+                    </div>
                   )}
                 </div>
               );
             })}
+            {/* Edge grips: trim the copy (picture and sound together) from A1 too. */}
+            {!reorder &&
+              !tv &&
+              layout.items.flatMap((item) =>
+                item.length * pps <= 30
+                  ? []
+                  : (['in', 'out'] as const).map((edge) => (
+                      <span
+                        key={`agrip-${item.id}-${edge}`}
+                        data-testid={`a1-edge-${edge}`}
+                        data-item-id={item.id}
+                        title={edge === 'in' ? 'Drag to trim the start' : 'Drag to trim the end'}
+                        onPointerDown={onTrimStart(item, edge)}
+                        className={`absolute bottom-2.5 top-6 z-[7] w-2.5 cursor-ew-resize touch-none rounded-sm ${
+                          item.id === selectedItemId ? 'bg-amber-400/70' : 'hover:bg-white/25'
+                        }`}
+                        style={{ left: edge === 'in' ? x(item.start) + 1 : x(item.end) - 11 }}
+                      />
+                    )),
+              )}
           </div>
+
+          {/* A2, A3…: free audio clips, and the empty lane that takes new ones */}
+          <FreeAudioLanes
+            lanesRef={lanesRef}
+            x={x}
+            pps={pps}
+            timeAt={timeAt}
+            lockScale={(lock) => setScaleLock(lock ? duration : null)}
+            dimmed={Boolean(tv)}
+            drop={audioDrop}
+            a1H={A1_H}
+          />
 
           {/* Transition tint on A1 too (audio mixes with the picture) */}
           {crossfades.map((item) => (

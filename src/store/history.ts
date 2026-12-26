@@ -1,10 +1,10 @@
 import { create } from 'zustand';
 import type { ChoiceDesign, RichRun, StampName } from '../lib/choiceDesign';
-import { useProject, type Overlay, type ProjectState, type SequenceItem } from './project';
+import { useProject, type AudioClip, type Overlay, type ProjectState, type SequenceItem } from './project';
 
 /**
  * Undo / redo for timeline edits — the sequence (order, trims, transitions, speed, audio, colour) and the
- * overlay track — and for choice design: the project / scene designs and each choice's title, subtitle, stamp and own button look.
+ * overlay track and the free audio clips — and for choice design: the project / scene designs and each choice's title, subtitle, stamp and own button look.
  * Other media-library changes (import, rename, choice targets) are not part of it.
  *
  * Every change becomes one history step, except inside a gesture (a drag, a slider movement, typing into a
@@ -26,6 +26,7 @@ interface DesignDoc {
 interface Doc {
   sequence: SequenceItem[];
   overlays: Overlay[];
+  audio: AudioClip[];
   design: DesignDoc;
 }
 
@@ -74,9 +75,10 @@ export const useHistory = create<{ canUndo: boolean; canRedo: boolean }>()(() =>
 
 const current = (): Doc => {
   const s = useProject.getState();
-  return { sequence: s.sequence, overlays: s.overlays, design: designOf(s) };
+  return { sequence: s.sequence, overlays: s.overlays, audio: s.audioClips, design: designOf(s) };
 };
-const same = (a: Doc, b: Doc) => a.sequence === b.sequence && a.overlays === b.overlays && sameDesign(a.design, b.design);
+const same = (a: Doc, b: Doc) =>
+  a.sequence === b.sequence && a.overlays === b.overlays && a.audio === b.audio && sameDesign(a.design, b.design);
 const publish = () => useHistory.setState({ canUndo: past.length > 0, canRedo: future.length > 0 });
 
 /** Forgets every undo / redo step (another project was opened). */
@@ -97,10 +99,10 @@ function push(doc: Doc) {
 
 useProject.subscribe((state, prev) => {
   if (applying || depth > 0) return;
-  const timeline = state.sequence !== prev.sequence || state.overlays !== prev.overlays;
+  const timeline = state.sequence !== prev.sequence || state.overlays !== prev.overlays || state.audioClips !== prev.audioClips;
   const before = designOf(prev);
   if (!timeline && sameDesign(before, designOf(state))) return;
-  push({ sequence: prev.sequence, overlays: prev.overlays, design: before });
+  push({ sequence: prev.sequence, overlays: prev.overlays, audio: prev.audioClips, design: before });
 });
 
 /** Starts a gesture: changes until the matching endGesture() become a single history step. */
@@ -134,6 +136,7 @@ function apply(doc: Doc) {
     const clipIds = new Set(s.clips.map((c) => c.id));
     // Media removed from the library since then stays removed.
     const sequence = doc.sequence.filter((i) => clipIds.has(i.clipId));
+    const audioClips = doc.audio.filter((a) => clipIds.has(a.clipId));
     // Choice design and text of scenes / choices that still exist.
     const clips = s.clips.map((c) => {
       const saved = doc.design.scenes[c.id];
@@ -147,6 +150,7 @@ function apply(doc: Doc) {
       clips,
       choiceDesign: doc.design.project,
       sequence,
+      audioClips,
       overlays: doc.overlays,
       selectedItemId: sequence.some((i) => i.id === s.selectedItemId) ? s.selectedItemId : null,
       selectedOverlayId: doc.overlays.some((o) => o.id === s.selectedOverlayId) ? s.selectedOverlayId : null,

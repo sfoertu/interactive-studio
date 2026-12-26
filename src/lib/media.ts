@@ -122,3 +122,26 @@ export async function computeWaveform(file: File): Promise<Waveform | null> {
     return null;
   }
 }
+
+/** Reads the duration of a local audio file URL (.mp3 / .wav). */
+export async function probeAudio(url: string): Promise<{ duration: number }> {
+  const audio = document.createElement('audio');
+  audio.preload = 'metadata';
+  try {
+    const loaded = waitFor(audio, 'loadedmetadata');
+    audio.src = url;
+    await loaded;
+    let duration = audio.duration;
+    if (!Number.isFinite(duration) || duration <= 0) {
+      const changed = waitFor(audio, 'durationchange', 5000).catch(() => undefined);
+      audio.currentTime = Number.MAX_SAFE_INTEGER;
+      await changed;
+      duration = audio.duration;
+    }
+    if (!Number.isFinite(duration) || duration <= 0) throw new Error('Could not read the audio duration.');
+    return { duration };
+  } finally {
+    audio.removeAttribute('src');
+    audio.load();
+  }
+}

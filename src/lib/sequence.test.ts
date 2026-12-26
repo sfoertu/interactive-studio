@@ -2,6 +2,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { itemId, layout, project, store, seq } from '../test/helpers';
 import {
   boundaryAt,
+  clockTime,
+  HANDOFF_TOLERANCE,
+  sequenceTimeOf,
+  transitionHandoff,
   boundaryTime,
   buildLayout,
   computeFrame,
@@ -124,6 +128,77 @@ describe('itemAt / localTime / computeFrame', () => {
     expect(computeFrame(l, 5).fade).toBe(0);
     expect(computeFrame(buildLayout([], []), 0).cur).toBeNull();
   });
+});
+
+describe('crossfade end: handing over to the incoming copy', () => {
+  // Two copies of the same video (#06 → #06, both trimmed from 0) and two different videos, 0.7 s crossfade.
+  const cases: [string, () => void][] = [
+    ['same clip', () => {
+      project(['a', 5]);
+      store().insertItem('a', 1);
+    }],
+    ['different clips', () => {
+      project(['a', 5], ['b', 6]);
+      store().setTrim(itemId(1), { inPoint: 1.5 });
+      store().setItemSettings(itemId(1), { speed: 2 });
+    }],
+  ];
+  for (const [name, setup] of cases) {
+    describe(name, () => {
+      beforeEach(() => {
+        setup();
+        store().setOverlap(itemId(1), 0.7);
+      });
+
+      it('the incoming copy has its own slot, so the outgoing one never shares its <video>', () => {
+        const l = layout();
+        const [a, b] = l.items;
+        expect(a.id).not.toBe(b.id);
+        const f = computeFrame(l, a.end - 0.1);
+        expect(f.slots[a.index % 2]?.id).toBe(a.id);
+        expect(f.slots[b.index % 2]?.id).toBe(b.id);
+        expect(a.index % 2).not.toBe(b.index % 2);
+      });
+
+      it('a video in step keeps playing: no seek, and the playhead never steps back into the transition', () => {
+        const [a, b] = layout().items;
+        // The incoming video lags 3 frames behind the outgoing end (it started playing a little late).
+        const lagging = localTime(b, a.end) - (3 / 30) * b.speed;
+        const h = transitionHandoff(b, lagging, a.end);
+        expect(h.seek).toBeNull();
+        expect(h.time).toBe(a.end);
+        expect(itemAt(layout(), h.time)?.id).toBe(b.id); // not the outgoing copy again
+        // While it catches up the playhead holds at the end, then follows the video, never going back.
+        expect(clockTime(b, lagging + 0.01 * b.speed, h.floor)).toBe(a.end);
+        expect(clockTime(b, localTime(b, a.end + 0.05), h.floor)).toBeCloseTo(a.end + 0.05, 9);
+        // A video slightly ahead is kept as it is (the playhead follows it).
+        const ahead = transitionHandoff(b, localTime(b, a.end + 0.04), a.end);
+        expect(ahead.seek).toBeNull();
+        expect(ahead.time).toBeCloseTo(a.end + 0.04, 9);
+      });
+
+      it('a video far off is re-seated exactly where the outgoing copy ended', () => {
+        const [a, b] = layout().items;
+        const h = transitionHandoff(b, b.inPoint, a.end);
+        expect(h.seek).toBeCloseTo(localTime(b, a.end), 9);
+        expect(h.time).toBe(a.end);
+        expect(Math.abs(sequenceTimeOf(b, b.inPoint) - a.end)).toBeGreaterThan(HANDOFF_TOLERANCE);
+      });
+
+      it('the last crossfade frame and the first standalone frame show the same source time of the incoming copy', () => {
+        const l = layout();
+        const [a, b] = l.items;
+        // The incoming copy starts exactly one crossfade before the outgoing end.
+        expect(b.start).toBeCloseTo(a.end - 0.7, 9);
+        const lastFade = a.end - 1 / 30;
+        expect(computeFrame(l, lastFade).fade).toBeLessThan(1);
+        expect(computeFrame(l, a.end).cur?.id).toBe(b.id);
+        // One frame apart in sequence time = one frame × speed in its source: no step backwards.
+        expect(localTime(b, a.end) - localTime(b, lastFade)).toBeCloseTo((1 / 30) * b.speed, 9);
+        expect(sequenceTimeOf(b, localTime(b, a.end))).toBeCloseTo(a.end, 9);
+      });
+    });
+  }
 });
 
 describe('audio and colour helpers', () => {

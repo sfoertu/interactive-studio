@@ -197,11 +197,17 @@ export async function allowAccess(clipIds?: string[]) {
 }
 
 export const VIDEO_TYPES = [{ description: 'Video', accept: { 'video/mp4': ['.mp4'], 'video/webm': ['.webm'] } }];
+export const AUDIO_TYPES = [{ description: 'Audio', accept: { 'audio/mpeg': ['.mp3'], 'audio/wav': ['.wav'] } }];
+/** Video or audio: what Locate files accepts (a missing clip may be either). */
+export const MEDIA_TYPES = [{ description: 'Video or audio', accept: { ...VIDEO_TYPES[0].accept, ...AUDIO_TYPES[0].accept } }];
 
 /** Opens the File System Access picker. Returns the picked files with their handles ([] when cancelled). */
-export async function pickWithHandles(multiple: boolean): Promise<{ file: File; handle: FileSystemFileHandle }[]> {
+export async function pickWithHandles(
+  multiple: boolean,
+  types: { description: string; accept: Record<string, string[]> }[] = VIDEO_TYPES,
+): Promise<{ file: File; handle: FileSystemFileHandle }[]> {
   try {
-    const handles = await (window as PickerWindow).showOpenFilePicker!({ multiple, types: VIDEO_TYPES });
+    const handles = await (window as PickerWindow).showOpenFilePicker!({ multiple, types });
     return Promise.all(handles.map(async (handle) => ({ handle, file: await handle.getFile() })));
   } catch (err) {
     if (!(err instanceof DOMException && err.name === 'AbortError')) {

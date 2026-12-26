@@ -20,6 +20,7 @@ import { beginGesture, endGesture } from '../../store/history';
 import { useMedia } from '../../store/media';
 import { player, usePlayer } from '../../store/player';
 import { MIN_FX, useProject, type ClipEffect } from '../../store/project';
+import { fitFxRange } from '../../lib/fxDrag';
 import { Tooltip } from '../ui';
 import { Slider } from './controls';
 import { TimeInput } from './TimeInput';
@@ -347,16 +348,32 @@ export function FxPanel({ item, fxId }: { item: TimelineItem; fxId: string }) {
             </button>
           </Tooltip>
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        {/* Times in the clip (from the copy's start); the strip on the Effects track follows every change, and a typed
+            value that would break the range moves the other edge instead (at least 0.2 s, inside the copy). */}
+        <div className="grid grid-cols-2 gap-3" data-testid="fx-timing">
           <label className="flex min-w-0 flex-col gap-1.5">
             <span className="text-[11px] font-medium text-fg-muted">Start</span>
             <TimeInput
               label="Effect start (in the clip)"
               value={fx.start}
               onCommit={(t) => {
-                update({ start: roundTenth(Math.max(0, t)) });
+                const range = fitFxRange(t, fx.start + fx.duration, item.length, 'start');
+                update(range);
                 player.pause();
-                player.seek(item.start + Math.max(0, t));
+                player.seek(item.start + range.start);
+              }}
+            />
+          </label>
+          <label className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-[11px] font-medium text-fg-muted">End</span>
+            <TimeInput
+              label="Effect end (in the clip)"
+              value={fx.start + fx.duration}
+              onCommit={(t) => {
+                const range = fitFxRange(fx.start, t, item.length, 'end');
+                update(range);
+                player.pause();
+                player.seek(item.start + Math.max(range.start, range.start + range.duration - 0.03));
               }}
             />
           </label>
@@ -365,7 +382,7 @@ export function FxPanel({ item, fxId }: { item: TimelineItem; fxId: string }) {
             <TimeInput
               label="Effect duration"
               value={fx.duration}
-              onCommit={(t) => update({ duration: Math.max(MIN_FX, roundTenth(t)) })}
+              onCommit={(t) => update(fitFxRange(fx.start, fx.start + Math.max(MIN_FX, t), item.length, 'start'))}
             />
           </label>
         </div>

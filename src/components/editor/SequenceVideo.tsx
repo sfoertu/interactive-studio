@@ -1,15 +1,20 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { DEFAULT_INTENSITY, defaultParams, FX_LIBRARY, fxFrame, glPasses } from '../../lib/fx';
 import {
+  clockTime,
   computeFrame,
   effectsFilter,
-  fadeGain,
+  itemGain,
   localTime,
   sampleTime,
+  transitionHandoff,
   transitionStyle,
   useTimelineLayout,
 } from '../../lib/sequence';
-import { clamp } from '../../lib/time';
+import { setElementGain } from '../../lib/audioOut';
+import { liveSolo, soloGain } from '../../lib/audio';
+import { useProject } from '../../store/project';
+import { colorAt } from '../../lib/colorKeys';
 import { useMedia } from '../../store/media';
 import type { Transport } from '../../store/player';
 import type { ClipEffect, FxKind } from '../../store/project';
@@ -59,6 +64,11 @@ export function SequenceVideo({
   layoutRef.current = layout;
   /** Set when the loop has moved the playhead past an Out point and the slots have not re-synced yet. */
   const awaitingSync = useRef(false);
+  /**
+   * After a transition handed over to the incoming item: the playhead holds at least at the outgoing item's end until
+   * that item's own video passes it (see transitionHandoff), so it never steps back into the transition.
+   */
+  const clockFloor = useRef<{ id: string; t: number } | null>(null);
 
   useEffect(() => {
     transport.els = [slot0.current, slot1.current].filter((el): el is HTMLVideoElement => Boolean(el));
@@ -68,8 +78,11 @@ export function SequenceVideo({
     };
   }, [transport]);
 
-  /** Positions both slots for the playhead and matches the transport's play state. */
-  const sync = useCallback(() => {
+  /**
+   * Positions both slots for the playhead and matches the transport's play state. `keep`: an item whose video is
+   * already playing in step (the incoming side of a finished transition) — its time is left alone, never seeked.
+   */
+  const sync = useCallback((keep?: string) => {
     const s = useTransport.getState();
     const frame = computeFrame(layoutRef.current, s.currentTime);
     const mediaUrls = useMedia.getState().urls;
@@ -97,7 +110,8 @@ export function SequenceVideo({
       // Paused: the same source frame the export draws (sampleTime, +1 ms past the boundary), with a tolerance
       // below one source frame so a scrub never leaves the neighbouring frame on screen. Playing: the video is the clock.
       const local = !active ? item.inPoint : s.playing ? localTime(item, s.currentTime) : sampleTime(item, s.currentTime);
-      if (Math.abs(el.currentTime - local) > (s.playing ? 0.12 : 0.004)) el.currentTime = local;
+      const inStep = item.id === keep && s.playing && !el.paused;
+      if (!inStep && Math.abs(el.currentTime - local) > (s.playing ? 0.12 : 0.004)) el.currentTime = local;
       const shouldPlay = s.playing && active && s.currentTime < item.end;
       if (shouldPlay) {
         if (el.paused) void el.play().catch(() => transport.pause());
@@ -109,6 +123,7 @@ export function SequenceVideo({
   }, [transport, useTransport]);
 
   useEffect(() => {
+    clockFloor.current = null;
     sync();
   }, [sync, seekId, playing, layout, urls]);
 
@@ -136,12 +151,27 @@ export function SequenceVideo({
           useTransport.setState({ currentTime: L.total, playing: false });
           return;
         }
+        // End of a transition: the incoming item is already playing beside this one. Hand the clock to its video
+        // without a seek (unless it drifted far) and without stepping back into the transition.
+        const nel = next.overlapIn > 0 ? slots[next.index % 2].current : null;
+        if (nel && !nel.paused && !nel.seeking && isReady(nel, mediaUrls[next.clip.id] ?? '')) {
+          const h = transitionHandoff(next, nel.currentTime, cur.end);
+          if (h.seek !== null) nel.currentTime = h.seek;
+          el.pause();
+          clockFloor.current = { id: next.id, t: h.floor };
+          useTransport.setState({ currentTime: h.time });
+          // Re-seats the freed slot with the item after it (preload), leaving the incoming video untouched.
+          sync(next.id);
+          return;
+        }
         el.pause();
         awaitingSync.current = true;
         useTransport.setState((st) => ({ currentTime: cur.end, seekId: st.seekId + 1 }));
         return;
       }
-      const t = cur.start + Math.max(0, local - cur.inPoint) / cur.speed;
+      const floor = clockFloor.current?.id === cur.id ? clockFloor.current.t : null;
+      const t = clockTime(cur, local, floor);
+      if (floor !== null && t > floor) clockFloor.current = null;
       useTransport.setState({ currentTime: t });
 
       // Inside a crossfade the incoming item plays alongside, kept in step with the clock.
@@ -184,15 +214,16 @@ export function SequenceVideo({
     return () => cancelAnimationFrame(raf);
   }, [previewing, previewFx]);
 
-  // Audio: item volume × its own fades × the transition mix (outgoing fades out while incoming fades in).
+  // Audio: item volume (0–200 %) × its own fades × the equal-power transition mix (lib/sequence itemGain, as the export);
+  // silent while a free audio clip is soloed.
+  const solo = useMedia((s) => s.soloAudioIds);
+  const freeClips = useProject((s) => s.audioClips);
+  const a1Solo = soloGain(liveSolo(solo, freeClips), null);
   useEffect(() => {
     [slot0.current, slot1.current].forEach((el, k) => {
       const item = frame.slots[k];
       if (!el || !item) return;
-      const isCur = item.id === frame.cur?.id;
-      const mix = isCur ? 1 - frame.fade : frame.fade;
-      const gain = item.muted ? 0 : item.volume * fadeGain(item, currentTime) * mix;
-      el.volume = clamp(gain, 0, 1);
+      setElementGain(el, a1Solo * itemGain(layout, item, currentTime));
     });
   });
 
@@ -249,7 +280,7 @@ export function SequenceVideo({
         const base = item ? fxFrame(list, u, width) : fxFrame([], 0, width);
         const fxf = fallbackFx ? withFallbackFx(base, fallbackFx, width, height) : base;
         const fxId = `${uid}-s${k}`;
-        const pic = fxPicture(fxf, fxId, { transform: look.transform, filter: item ? effectsFilter(item.effects) : undefined }, !glOn);
+        const pic = fxPicture(fxf, fxId, { transform: look.transform, filter: item ? effectsFilter(colorAt(item, u)) : undefined }, !glOn);
         return (
           <Fragment key={k}>
           <FxDefs id={fxId} frame={fxf} />
@@ -260,7 +291,7 @@ export function SequenceVideo({
             data-item={item?.id ?? ''}
             playsInline
             preload="auto"
-            onLoadedMetadata={sync}
+            onLoadedMetadata={() => sync()}
             onLoadedData={() => setLoadedTick((n) => n + 1)}
             className={`absolute inset-0 size-full object-contain ${className}`}
             data-opacity={look.opacity.toFixed(3)}

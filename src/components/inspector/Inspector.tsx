@@ -26,7 +26,6 @@ import { formatTime } from '../../lib/time';
 import { useMedia, type InspectorSection } from '../../store/media';
 import { seekToTrimEdge } from '../../store/player';
 import {
-  EFFECT_PRESETS,
   NEUTRAL_EFFECTS,
   selectActiveClip,
   SPEEDS,
@@ -34,19 +33,22 @@ import {
   transitionLabel,
   useProject,
   type Clip,
-  type Effects,
   type TransitionKind,
+  clipTag,
   type WipeDirection,
 } from '../../store/project';
 import { OfflineBadge, PanelHeader, StartBadge, Toggle } from '../ui';
 import { linkedClips } from '../../lib/sceneOrder';
 import { LinkBadge } from '../editor/LinkBadge';
+import { useStory } from '../../store/branch';
 import { FxPanel } from './FxPanel';
 import { effectLabel } from '../../lib/fx';
 import { useTexturePack } from '../../lib/texturePack';
 import { isGlTransition } from '../../lib/transitionsGl';
 import { ReadOnlyField, Section, Segmented, Slider } from './controls';
 import { OverlayInspector } from './OverlayInspector';
+import { AudioInspector } from './AudioInspector';
+import { ColorPanel, ColorRecordToggle, colorSummary } from './ColorPanel';
 import { TimeInput } from './TimeInput';
 
 const KINDS: TransitionKind[] = ['crossfade', 'dip', 'slide', 'wipe', 'zoom', 'whipPan', 'lightStreaks'];
@@ -229,17 +231,11 @@ function TransitionPanel({ item }: { item: TimelineItem }) {
   );
 }
 
-const presetOf = (e: Effects) => {
-  const same = (a: Effects, b: Effects) =>
-    Math.abs(a.brightness - b.brightness) < 1e-3 && Math.abs(a.contrast - b.contrast) < 1e-3 && Math.abs(a.saturation - b.saturation) < 1e-3;
-  if (same(e, NEUTRAL_EFFECTS)) return 'None';
-  for (const p of Object.values(EFFECT_PRESETS)) if (same(e, p.effects)) return p.label;
-  return 'Custom';
-};
-
 const pctLabel = (v: number) => `${Math.round(v * 100)}%`;
 
 function ClipInspector({ clip }: { clip: Clip }) {
+  // Choices lead one level down from the selected clip (levels: link distance from the start scene, L0).
+  const { activeLevel } = useStory();
   const startClipId = useProject((s) => s.startClipId);
   const setStartClip = useProject((s) => s.setStartClip);
   const updateClip = useProject((s) => s.updateClip);
@@ -296,7 +292,6 @@ function ClipInspector({ clip }: { clip: Clip }) {
     </p>
   );
   const fx = item?.effects ?? NEUTRAL_EFFECTS;
-  const setFx = (patch: Partial<Effects>) => item && setItemSettings(item.id, { effects: { ...fx, ...patch } });
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -349,10 +344,10 @@ function ClipInspector({ clip }: { clip: Clip }) {
         <div className="flex items-center gap-3">
           <Flag className="size-4 shrink-0 text-fg-muted" strokeWidth={1.75} />
           <div className="min-w-0 flex-1">
-            <p className="text-[13px] font-semibold text-fg">Set as Start Scene</p>
+            <p className="text-[13px] font-semibold text-fg">Set as Start Point (L0)</p>
             <p className="text-[11px] text-fg-muted">Optional — otherwise Preview starts at the first timeline clip.</p>
           </div>
-          <Toggle label="Set as Start Scene" checked={isStart} onChange={(on) => setStartClip(on ? clip.id : null)} />
+          <Toggle label="Set as Start Point (L0)" checked={isStart} onChange={(on) => setStartClip(on ? clip.id : null)} />
         </div>
       </Section>
 
@@ -453,11 +448,12 @@ function ClipInspector({ clip }: { clip: Clip }) {
               <span className="text-[12px] text-fg-muted">Mute</span>
               <Toggle label="Mute" checked={item.muted} onChange={(muted) => setItemSettings(item.id, { muted })} />
             </div>
+            {item.muted && <DetachedAudioRow itemId={item.id} />}
             <Slider
               label="Volume"
               value={Math.round(item.volume * 100)}
               min={0}
-              max={100}
+              max={200}
               step={1}
               display={pctLabel(item.volume)}
               disabled={item.muted}
@@ -539,47 +535,16 @@ function ClipInspector({ clip }: { clip: Clip }) {
         collapsible
         open={open.color}
         onToggle={() => toggle('color')}
-        summary={item ? presetOf(fx) : '—'}
+        summary={item ? colorSummary(item) : '—'}
+        action={item && open.color ? <ColorRecordToggle /> : undefined}
         sectionRef={refs.color}
         highlight={highlight === 'color'}
         testId="color-section"
       >
-        {item ? (
-          <div className="flex flex-col gap-4">
-            <div className="flex gap-2">
-              {Object.entries(EFFECT_PRESETS).map(([key, p]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={presetOf(fx) === p.label}
-                  onClick={() => setItemSettings(item.id, { effects: { ...p.effects } })}
-                  className={`h-8 flex-1 rounded-lg border text-[12px] font-medium transition-colors ${
-                    presetOf(fx) === p.label ? 'border-accent bg-accent/15 text-fg' : 'border-line text-fg-muted hover:border-line-strong hover:text-fg'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => setItemSettings(item.id, { effects: { ...NEUTRAL_EFFECTS } })}
-                disabled={presetOf(fx) === 'None'}
-                className="flex h-8 items-center gap-1 rounded-lg border border-line px-2.5 text-[12px] text-fg-muted hover:border-line-strong hover:text-fg disabled:opacity-40"
-              >
-                <RotateCcw className="size-3" />
-                Reset
-              </button>
-            </div>
-            <Slider label="Brightness" value={fx.brightness} min={0} max={2} step={0.01} display={pctLabel(fx.brightness)} onChange={(v) => setFx({ brightness: v })} />
-            <Slider label="Contrast" value={fx.contrast} min={0} max={2} step={0.01} display={pctLabel(fx.contrast)} onChange={(v) => setFx({ contrast: v })} />
-            <Slider label="Saturation" value={fx.saturation} min={0} max={2} step={0.01} display={pctLabel(fx.saturation)} onChange={(v) => setFx({ saturation: v })} />
-          </div>
-        ) : (
-          needCopy
-        )}
+        {item ? <ColorPanel key={item.id} item={item} /> : needCopy}
       </Section>
 
-      <Section icon={Split} title="Interactive Choices">
+      <Section icon={Split} title={`Interactive Choices${activeLevel !== null ? ` (L${activeLevel + 1})` : ''}`}>
         <ChoicesSummary clip={clip} />
       </Section>
 
@@ -611,8 +576,9 @@ function ClipInspector({ clip }: { clip: Clip }) {
 function ChoicesSummary({ clip }: { clip: Clip }) {
   const clips = useProject((s) => s.clips);
   const n = clip.choices.length;
-  // Same link numbers (1, 2, 3…) as the "Leads to" cards and the Link to menu.
+  // Same choice numbers (1, 2, 3…) as the branch cards and the Link to menu, with each target's fixed #ID.
   const links = useMemo(() => linkedClips(clip, clips), [clip, clips]);
+  const { activeLevel } = useStory();
   return (
     <div>
       {links.length === 0 ? (
@@ -627,10 +593,18 @@ function ChoicesSummary({ clip }: { clip: Clip }) {
               <span className="min-w-0 truncate" title={l.target.name}>
                 {l.target.name}
               </span>
+              <span data-testid="choices-summary-id" className="shrink-0 tabular-nums text-fg-muted">
+                ({clipTag(l.target, clips)})
+              </span>
             </li>
           ))}
         </ol>
       )}
+      <p data-testid="level-flow" className="mt-2 text-[11px] tabular-nums text-fg-muted">
+        {activeLevel === null
+          ? 'Level flow: not reached from the Start Point'
+          : `Level flow: ${activeLevel === 0 ? 'Start Point (L0)' : `Level ${activeLevel}`} → Level ${activeLevel + 1} (${links.length} ${links.length === 1 ? 'choice' : 'choices'} defined)`}
+      </p>
       {n > 0 && (
         // The full Choice Design Studio (presets, frames, stamps, animation) for this scene's buttons.
         <button
@@ -649,10 +623,14 @@ function ChoicesSummary({ clip }: { clip: Clip }) {
 export function Inspector() {
   const clip = useProject(selectActiveClip);
   const overlayId = useProject((s) => s.selectedOverlayId);
+  const audioId = useMedia((s) => s.selectedAudioId);
+  const audioExists = useProject((s) => Boolean(audioId && s.audioClips.some((a) => a.id === audioId)));
   return (
-    <aside className="flex w-[300px] shrink-0 flex-col border-l border-line bg-panel">
+    <aside data-testid="inspector-panel" className="flex w-[272px] shrink-0 flex-col border-l border-line bg-panel">
       <PanelHeader icon={Info} title="Inspector" />
-      {overlayId ? (
+      {audioId && audioExists ? (
+        <AudioInspector key={audioId} id={audioId} />
+      ) : overlayId ? (
         <OverlayInspector key={overlayId} id={overlayId} />
       ) : clip ? (
         <ClipInspector key={clip.id} clip={clip} />
@@ -664,5 +642,36 @@ export function Inspector() {
         </div>
       )}
     </aside>
+  );
+}
+
+/**
+ * Under Mute, while a copy is muted: its sound is never locked away. Restore audio unmutes it (and removes its detached
+ * audio clips, if any — one undo step); Detach puts its sound on an audio lane again (1× copies).
+ */
+function DetachedAudioRow({ itemId }: { itemId: string }) {
+  const copies = useProject((s) => s.audioClips.filter((a) => a.detachedFrom === itemId).length);
+  const speed = useProject((s) => s.sequence.find((i) => i.id === itemId)?.speed ?? 1);
+  const btn =
+    'flex h-6 cursor-pointer items-center gap-1 rounded-md border border-line px-2 text-[11px] text-fg-muted transition-colors hover:border-line-strong hover:bg-white/[0.04] hover:text-fg disabled:cursor-not-allowed disabled:opacity-40';
+  return (
+    <div className="flex items-center gap-1.5" data-testid="inspector-detached-audio">
+      <span className="min-w-0 flex-1 truncate text-[11px] text-fg-subtle">{copies ? `Sound detached to ${copies === 1 ? 'an audio clip' : `${copies} audio clips`}` : 'Sound muted'}</span>
+      <button type="button" className={btn} data-testid="inspector-restore-audio" onClick={() => useProject.getState().restoreItemAudio(itemId)} title={copies ? 'Unmute this copy and remove its detached audio clip' : 'Unmute this copy'}>
+        Restore audio
+      </button>
+      <button
+        type="button"
+        className={btn}
+        disabled={speed !== 1}
+        title={speed !== 1 ? 'Set the copy to 1× to detach its sound' : copies ? 'Detach another copy of this sound' : 'Detach this copy’s sound to an audio lane'}
+        onClick={() => {
+          const id = useProject.getState().detachItemAudio(itemId);
+          if (id) useMedia.getState().selectAudio(id);
+        }}
+      >
+        Detach
+      </button>
+    </div>
   );
 }

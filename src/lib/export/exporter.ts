@@ -2,18 +2,18 @@ import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import { loadGl } from '../../components/editor/GlCanvas';
 import { Compositor } from '../render/compositor';
 import { fxDef, fxFrame, glPasses } from '../fx';
-import { computeFrame, fadeGain, sampleTime, transitionStyle, type TimelineItem, type TimelineLayout } from '../sequence';
+import { computeFrame, sampleTime, transitionStyle, type TimelineItem, type TimelineLayout } from '../sequence';
+import { mixAudio, SAMPLE_RATE } from './audioMix';
 import { glTransitionFallbackFx, isGlTransition, withFallbackFx } from '../transitionsGl';
 import { loadTextureImages } from '../texturePack';
-import { clamp } from '../time';
-import type { AspectRatio, Overlay } from '../../store/project';
+import type { AspectRatio, AudioClip, Overlay } from '../../store/project';
 
 /**
  * MP4 export of the plain edit (timeline order), rendered in the browser:
  * every frame is drawn on a canvas with the same time functions the editor and Preview use
  * (computeFrame / transitionStyle / fxFrame / glPasses / overlays), encoded with WebCodecs (H.264)
  * and muxed with mp4-muxer (MIT). The audio is mixed in an OfflineAudioContext with the same gains
- * (volume, mute, fades, transition mixes) and encoded as AAC (Opus if AAC is unavailable).
+ * (volume, mute, fades, transition mixes, free audio clips on A2… with their crossfades) and encoded as AAC (Opus if AAC is unavailable).
  */
 
 export const EXPORT_FPS = 30;
@@ -22,6 +22,8 @@ export const exportSize = (aspect: AspectRatio) => (aspect === '9:16' ? { width:
 export interface ExportInput {
   layout: TimelineLayout;
   overlays: Overlay[];
+  /** Free audio clips (lanes A2…); sound after the timeline's end is not exported. */
+  audioClips?: AudioClip[];
   aspect: AspectRatio;
   /** Object URL of each clip (all clips on the timeline must be online). */
   urls: Record<string, string>;
@@ -39,7 +41,6 @@ export interface ExportResult {
   audioCodec: string | null;
 }
 
-const SAMPLE_RATE = 48000;
 
 const abortError = () => new DOMException('Export cancelled', 'AbortError');
 const check = (signal: AbortSignal) => {
@@ -109,55 +110,7 @@ function waitFor(el: HTMLVideoElement, event: string, signal: AbortSignal, done:
   });
 }
 
-// ── Audio ────────────────────────────────────────────────────────────────────
-
-/** Audio gain of an item at sequence time t: volume × its fades × the transition mix (as SequenceVideo). */
-function itemGain(layout: TimelineLayout, item: TimelineItem, t: number) {
-  if (item.muted) return 0;
-  let mix = 1;
-  if (item.overlapIn > 0 && t < item.start + item.overlapIn) mix *= clamp((t - item.start) / item.overlapIn, 0, 1);
-  const next = layout.items[item.index + 1];
-  if (next && next.overlapIn > 0 && t >= next.start) mix *= 1 - clamp((t - next.start) / next.overlapIn, 0, 1);
-  return clamp(item.volume * fadeGain(item, t) * mix, 0, 1);
-}
-
-async function mixAudio(input: ExportInput): Promise<AudioBuffer | null> {
-  const { layout, urls, signal } = input;
-  const length = Math.max(1, Math.ceil(layout.total * SAMPLE_RATE));
-  const ctx = new OfflineAudioContext(2, length, SAMPLE_RATE);
-  const decoded = new Map<string, AudioBuffer | null>();
-  let any = false;
-  let done = 0;
-  for (const item of layout.items) {
-    check(signal);
-    input.onProgress({ phase: 'audio', done: done++, total: layout.items.length });
-    if (item.muted || item.volume <= 0) continue;
-    if (!decoded.has(item.clip.id)) {
-      try {
-        const bytes = await (await fetch(urls[item.clip.id])).arrayBuffer();
-        decoded.set(item.clip.id, await ctx.decodeAudioData(bytes));
-      } catch {
-        decoded.set(item.clip.id, null); // no audio track
-      }
-    }
-    const buffer = decoded.get(item.clip.id);
-    if (!buffer) continue;
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    src.playbackRate.value = item.speed;
-    const gain = ctx.createGain();
-    const steps = Math.max(2, Math.ceil((item.end - item.start) * 200));
-    const curve = new Float32Array(steps);
-    for (let i = 0; i < steps; i++) curve[i] = itemGain(layout, item, item.start + ((item.end - item.start) * i) / (steps - 1));
-    gain.gain.setValueAtTime(curve[0], 0);
-    gain.gain.setValueCurveAtTime(curve, item.start, Math.max(0.001, item.end - item.start));
-    src.connect(gain).connect(ctx.destination);
-    src.start(item.start, item.inPoint, Math.max(0, item.outPoint - item.inPoint));
-    any = true;
-  }
-  if (!any) return null;
-  return ctx.startRendering();
-}
+// ── Audio ── (mixAudio in ./audioMix, shared with Audio export)
 
 async function pickAudioCodec(): Promise<{ codec: string; mux: 'aac' | 'opus' } | null> {
   if (typeof AudioEncoder === 'undefined') return null;
@@ -270,7 +223,7 @@ export async function exportMp4(input: ExportInput): Promise<ExportResult> {
         const sides = [];
         for (const item of order) {
           const u = t - item.start;
-          sides.push({ item, el: await sources.frameOf(item, sampleTime(item, t), signal), fx: fxFrame(item.fx, u, W), passes: glPasses(item.fx, u) });
+          sides.push({ item, el: await sources.frameOf(item, sampleTime(item, t), signal), fx: fxFrame(item.fx, u, W), passes: glPasses(item.fx, u), u });
         }
         shaderTransition = comp.drawGlTransition(frame.kind, frame.fade, frame.settings, [sides[0], sides[1]]);
       }
@@ -286,7 +239,7 @@ export async function exportMp4(input: ExportInput): Promise<ExportResult> {
           const fx = withFallbackFx(fxFrame(item.fx, u, W), extra, W, H);
           const passes = glPasses(item.fx, u);
           const mask = look.mask ? { dir: frame.settings.direction, softness: frame.settings.softness, p: frame.fade } : null;
-          comp.drawSlot(item, el, look, mask, fx, passes);
+          comp.drawSlot(item, el, look, mask, fx, passes, undefined, u);
         }
       }
       comp.drawOverlays(overlays, t);

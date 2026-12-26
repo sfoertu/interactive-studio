@@ -80,7 +80,7 @@ export function GlTransitionCanvas({
     const c = comp.current;
     const paint = sides.map((s) => {
       const u = time - s.item.start;
-      return { item: s.item, el: s.el, fx: fxFrame(s.effects, u, W), passes: glPasses(s.effects, u) };
+      return { item: s.item, el: s.el, fx: fxFrame(s.effects, u, W), passes: glPasses(s.effects, u), u };
     });
     c.clear();
     if (!c.drawGlTransition(kind, progress, settings, [paint[0], paint[1]])) return;
